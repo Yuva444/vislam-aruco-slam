@@ -31,8 +31,10 @@ flowchart LR
 ## Quick start (no hardware needed)
 ```bash
 pip install -r requirements.txt
-python -m pytest -q                                      # 26 tests
+python -m pytest -q                                      # 30 tests
 python experiments/run_experiments.py --seeds 5          # the 5 required experiments -> results/
+python scripts/generate_sim_suite.py                      # E1-E5 as replayable dataset folders -> data/sim_E*
+python experiments/run_real_experiments.py --prefix sim --label simulated --out results/sim_suite   # record->replay->evaluate chain
 python scripts/run_pipeline.py --dataset data/sim_closed_loop --out results/demo
 streamlit run app/dashboard.py                           # interactive UI (incl. the Replay tab)
 python scripts/make_replay.py --simulate E2 --out docs/replay_E2.mp4 --html docs/replay_E2.html   # animated replay
@@ -58,13 +60,13 @@ No SLAM library is used as a black box. Markers are *inside* the estimator (EKF 
 ## Results (simulation, 5 seeds, mean ± std — full tables in `results/RESULTS.md`)
 | Experiment | IMU only | VIO | VIO + anchors (EKF) | VIO + landmarks (graph SLAM) |
 |---|---|---|---|---|
-| E1 simple L path — ATE [m] | 1.88 ± 0.87 | 0.123 ± 0.068 | **0.041 ± 0.014** | 0.097 ± 0.031 |
+| E1 simple L path — ATE [m] | 1.88 ± 0.87 | 0.123 ± 0.068 | **0.041 ± 0.014** | 0.095 ± 0.032 |
 | E2 12 s marker loss — ATE [m] | 25.0 ± 12.5 | 0.135 ± 0.019 | **0.060 ± 0.019** | 0.119 ± 0.015 |
 | E3 closed loop — ATE [m] | 25.0 ± 12.5 | 0.118 ± 0.016 | **0.038 ± 0.008** | 0.072 ± 0.023 |
-| E3 closed loop — loop residual [m] | 54.9 | 0.165 | **0.040** | 0.074 |
+| E3 closed loop — loop residual [m] | 54.9 | 0.165 | **0.040** | 0.076 |
 | E5 difficult — ATE [m] | 12.4 ± 7.4 | 0.148 ± 0.025 | **0.094 ± 0.024** | 0.141 ± 0.021 |
 
-E4 relocalisation in a saved map: ATE **0.092 m**, relocalised 3.0 s after the first marker became visible,
+E4 relocalisation in a saved map: ATE **0.093 m**, relocalised 3.0 s after the first marker became visible,
 versus 1.57 m for VIO started from a wrong assumed pose.
 
 **Honest findings** (these are the "why it works / where it fails" the rubric rewards):
@@ -74,8 +76,12 @@ versus 1.57 m for VIO started from a wrong assumed pose.
 4. Graph SLAM orientation can be *worse* than VIO (E1, E5): PnP rotation noise at oblique angles is not modelled well. Future work: ambiguity-aware covariance, IPPE two-solution handling.
 5. Sparse, noisy, fast conditions (E5, only 16 % of frames see a marker) erase most of the benefit of landmarks.
 
-> **Scope of these numbers:** they are from the simulator (`vislam/sim.py`), whose noise levels are our assumptions.
-> They validate the *algorithms*; your report must also include the same five experiments on **real** data.
+> **Scope of these numbers — simulation only.** Every quantitative result in this repository (`results/RESULTS.md`,
+> `results/sim_suite/RESULTS_SIM.md`) comes from the simulator (`vislam/sim.py`), whose noise levels are our assumptions.
+> No real-world camera/IMU recording was evaluated. The numbers validate the *algorithms* and the software chain, not
+> real sensor performance. In particular, real marker detection, camera calibration, camera–IMU time offset, rolling
+> shutter and motion blur are **not** exercised by the simulated data. The real-data tools below are implemented and
+> unit-tested on synthetic inputs but have not been evaluated on a real recording.
 
 ## Using the dashboard (`streamlit run app/dashboard.py`)
 Light theme (set in `.streamlit/config.toml`). One guided page:
@@ -110,13 +116,14 @@ Without ground truth (real recordings) the estimates, marker sightings and no-ma
 replaced by a note. Marker positions come from the surveyed map in the dataset, else from the graph-SLAM map. MP4 export uses
 `imageio-ffmpeg` (bundled ffmpeg); if it is missing the script writes a GIF instead.
 
-## Using real data (phone + laptop, Architecture C/E)
+## Using real data (phone + laptop, Architecture C/E) — implemented, not yet evaluated on a real recording
 1. `python scripts/generate_markers.py --ids 0-7 --size-mm 180` → print at 100 %, measure the black square, fix to walls (log positions in `docs/DATA_COLLECTION.md`).
 2. Calibrate: 20 checkerboard photos → `python scripts/calibrate_camera.py "calibration/img/*.jpg"`. Target RMS < 0.5 px.
 3. Record video + IMU with a phone logger (e.g. *Sensor Logger*, *phyphox*) or `scripts/record_webcam.py` + external IMU. Start with a 3 s vigorous shake for the time-offset estimate.
 4. `python scripts/make_dataset.py --video … --imu … --calib calibration/camera.json --marker-size 0.18 --out data/room_run1 [--gt gt.csv --map-gt map_gt.json]`
 5. `python scripts/run_pipeline.py --dataset data/room_run1 --out results/room_run1 [--map map.json --reloc]`
-6. Inspect everything in `streamlit run app/dashboard.py`.
+6. Run all five real experiments at once: `python experiments/run_real_experiments.py` → `results/real/RESULTS_REAL.md` (folder naming in `data/README.md`).
+7. Inspect everything in `streamlit run app/dashboard.py`.
 
 Check the IMU axis convention (x forward, y left, z up in the body frame) and the `--R-BC` camera mounting; wrong axes are the #1 cause of divergence. The dashboard's `|accel| ≈ 9.81` indicator catches unit errors.
 
@@ -124,11 +131,11 @@ Check the IMU axis convention (x forward, y left, z up in the body frame) and th
 ```
 vislam/        core library (geometry, ekf, graph, pipeline, aruco, calibration, vo, metrics, sim, replay)
 scripts/       CLI: generate_markers, calibrate_camera, record_webcam, make_dataset, run_pipeline, simulate_dataset, make_replay
-experiments/   run_experiments.py  (E1–E5, multi-seed)
+experiments/   run_experiments.py  (E1–E5, simulated, multi-seed) · run_real_experiments.py (E1–E5 on real recordings)
 app/           dashboard.py (Streamlit)
-data/          sim_closed_loop/ (representative dataset with metadata); put real runs here
-results/       figures, metrics.json, RESULTS.md, saved marker map
+data/          sim_closed_loop/, sim_E*_r*/ (simulated datasets with metadata); real runs would go in room_E*_r*/
+results/       figures, metrics.json, RESULTS.md, saved marker map; sim_suite/ (E1–E5 replayed from dataset folders)
 docs/          SYSTEM_DESIGN.md, DATA_COLLECTION.md, MID_EVAL_STATUS.md
-tests/         26 unit + integration tests
+tests/         30 unit + integration tests
 ```
 See `docs/SYSTEM_DESIGN.md` for the maths and `docs/MID_EVAL_STATUS.md` for milestone evidence.
