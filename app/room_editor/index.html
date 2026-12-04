@@ -1,0 +1,742 @@
+<!doctype html>
+<!-- Interactive top-down room editor for the VISLAM-ArUco dashboard (Streamlit custom component, no build step).
+     Three modes: edit the room outline (any polygon), the walking path (waypoints -> natural cubic spline, same as
+     vislam/paths.py) and the ArUco markers on the walls (position along the wall, height, ID). -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --blue:#2563eb; --blue-d:#1d4ed8; --ink:#0f172a; --mute:#64748b; --line:#e3e9f3; --bg:#f8fafc; --k:1; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { margin:0; padding:0; font-family:Inter, system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:transparent; }
+  #app { border:1px solid var(--line); border-radius:18px; background:#fff; overflow:hidden; box-shadow:0 1px 2px rgba(15,23,42,.04), 0 8px 24px -12px rgba(15,23,42,.12); }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; padding:10px 12px; border-bottom:1px solid var(--line); background:var(--bg); }
+  .seg { display:inline-flex; background:#e8edf6; border-radius:10px; padding:3px; }
+  .seg button { border:0; background:transparent; padding:6px 12px; border-radius:8px; font-weight:600; color:#475569; }
+  .seg button.on { background:#fff; color:#4f46e5; box-shadow:0 2px 8px rgba(15,23,42,.12); }
+  button { font:inherit; font-size:.84rem; cursor:pointer; }
+  .grp { display:inline-flex; gap:6px; flex-wrap:wrap; }
+  .grp button, #undo { border:1px solid #d5dce8; background:#fff; border-radius:8px; padding:6px 10px; font-weight:600; color:#334155; }
+  .grp button:hover, #undo:hover { border-color:var(--blue); color:var(--blue-d); }
+  .grp button.primary { background:linear-gradient(120deg,#4f46e5,#2563eb 55%,#06b6d4); border-color:transparent; color:#fff; box-shadow:0 6px 14px -6px rgba(79,70,229,.6); }
+  .grp button.primary:hover { filter:brightness(1.08); color:#fff; }
+  .grp button.active { background:#eff6ff; border-color:var(--blue); color:var(--blue-d); }
+  button:disabled { opacity:.4; cursor:default; }
+  .sp { flex:1; }
+  .chk { font-size:.84rem; font-weight:600; color:#334155; display:inline-flex; gap:6px; align-items:center; cursor:pointer; user-select:none; }
+  .insp { display:flex; flex-wrap:wrap; gap:14px; align-items:center; padding:8px 12px; border-bottom:1px solid var(--line); background:#fffbeb; font-size:.82rem; font-weight:600; color:#334155; }
+  .insp label { display:inline-flex; gap:6px; align-items:center; }
+  .insp input[type=number] { width:58px; font:inherit; padding:3px 6px; border:1px solid #d5dce8; border-radius:6px; }
+  .insp input[type=range] { width:150px; accent-color:var(--blue); }
+  .insp output { min-width:52px; color:var(--blue-d); }
+  .insp .note { font-weight:500; color:var(--mute); }
+  .stage { position:relative; padding:6px 8px 0; }
+  svg { display:block; width:100%; height:auto; max-height:620px; touch-action:none; user-select:none; }
+  #tip { position:absolute; right:14px; top:12px; background:rgba(15,23,42,.8); color:#fff; font-size:.75rem; padding:3px 8px; border-radius:6px; pointer-events:none; opacity:0; transition:opacity .15s; }
+  .foot { padding:8px 12px 12px; display:flex; flex-direction:column; gap:6px; }
+  #stats { display:flex; flex-wrap:wrap; gap:6px; }
+  .pill { background:#eef2ff; color:#3730a3; border-radius:999px; padding:3px 10px; font-size:.78rem; font-weight:600; }
+  .pill.bad { background:#fef2f2; color:#b91c1c; }
+  .pill.warn { background:#fffbeb; color:#b45309; }
+  .pill.good { background:#f0fdf4; color:#15803d; }
+  #help { font-size:.8rem; color:var(--mute); }
+  #help b { color:#334155; }
+  .legend { display:inline-flex; gap:10px; font-size:.76rem; color:var(--mute); align-items:center; }
+  .legend i { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  /* svg (sizes scale with the room through --k) */
+  .outside { fill:#eef1f5; }
+  .floor { fill:#fbfcfe; }
+  .g1 { stroke:#eef1f6; stroke-width:calc(var(--k) * .01px); }
+  .g2 { stroke:#dfe5ef; stroke-width:calc(var(--k) * .014px); }
+  .wall { fill:none; stroke:#334155; stroke-width:calc(var(--k) * .07px); stroke-linejoin:round; }
+  .wall.edit { stroke:#1e293b; stroke-width:calc(var(--k) * .09px); }
+  .wsel { stroke:#f59e0b; stroke-width:calc(var(--k) * .13px); stroke-linecap:round; }
+  .keep { fill:none; stroke:#cbd5e1; stroke-width:calc(var(--k) * .015px); stroke-dasharray:calc(var(--k) * .08px) calc(var(--k) * .06px); }
+  .axis { font-size:calc(var(--k) * .15px); fill:#94a3b8; }
+  .dim { font-size:calc(var(--k) * .14px); fill:#64748b; font-weight:600; text-anchor:middle; dominant-baseline:central; }
+  .dim.edit { fill:#1e293b; font-weight:700; }
+  .curve { fill:none; stroke:var(--blue); stroke-width:calc(var(--k) * .055px); stroke-linecap:round; stroke-linejoin:round; }
+  .curve.faint { stroke:#93c5fd; }
+  .blind { fill:none; stroke:#ef4444; stroke-width:calc(var(--k) * .075px); stroke-linecap:round; }
+  .arrow { fill:var(--blue); }
+  .node circle { stroke:#fff; stroke-width:calc(var(--k) * .035px); }
+  .node text, .corner text { font-size:calc(var(--k) * .15px); font-weight:700; fill:#fff; text-anchor:middle; dominant-baseline:central; pointer-events:none; }
+  .lbl { font-size:calc(var(--k) * .13px); font-weight:700; fill:#334155; text-anchor:middle; }
+  .mk-lbl { font-size:calc(var(--k) * .14px); font-weight:700; fill:#111827; text-anchor:middle; dominant-baseline:central; }
+  .ghost { fill:rgba(37,99,235,.25); stroke:var(--blue); stroke-width:calc(var(--k) * .02px); pointer-events:none; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <div class="seg">
+      <button data-mode="room">🏠 Edit room</button><button data-mode="path" class="on">🧭 Edit path</button><button data-mode="markers">🔲 Place markers</button>
+    </div>
+    <div class="grp" id="roomTools" hidden>
+      <button id="splitWall" class="primary" title="Cut a section out of the selected wall so you can push it in or pull it out">✂ Split wall</button>
+      <button id="delCorner" title="Remove the selected corner (Delete key)">🗑 Delete corner</button>
+    </div>
+    <div class="grp" id="pathTools">
+      <button id="addNode" class="primary" title="Add a node after the selected one (or at the end)">＋ Add node</button>
+      <button id="delNode" title="Delete the selected node (Delete key)">🗑 Delete node</button>
+      <button id="loop" title="Make the walk return to its start point (lets graph SLAM close a loop)">⟲ Loop to start</button>
+      <button id="reverse" title="Walk the path in the other direction">⇄ Reverse</button>
+      <button id="clear" title="Remove all nodes and draw a new path by clicking">✕ Clear</button>
+    </div>
+    <div class="grp" id="markerTools" hidden>
+      <button id="addMarker" class="primary" title="Add a marker in the emptiest spot on the walls">＋ Add marker</button>
+      <button id="delMarker" title="Delete the selected marker (Delete key)">🗑 Delete marker</button>
+      <button id="clearMarkers" title="Remove every marker">✕ Remove all</button>
+    </div>
+    <span class="sp"></span>
+    <label class="chk"><input type="checkbox" id="cov"> Marker coverage</label>
+    <button id="undo" title="Undo (Ctrl/⌘ + Z)">↶ Undo</button>
+  </div>
+  <div class="insp" id="insp" hidden>
+    <span>🔲 Marker</span>
+    <label>ID <input type="number" id="iId" min="0" max="49" step="1"></label>
+    <label>Along the wall <input type="range" id="iPos" step="0.05"><output id="oPos"></output></label>
+    <label>Height <input type="range" id="iZ" min="0.3" max="2.6" step="0.05"><output id="oZ"></output></label>
+    <span class="note" id="iNote"></span>
+  </div>
+  <div class="stage"><svg id="svg"></svg><div id="tip"></div></div>
+  <div class="foot"><div id="stats"></div><div id="help"></div></div>
+</div>
+
+<script>
+// ------------------------------------------------------------------ constants (mirror vislam/sim.py + vislam/paths.py)
+const MARGIN = 0.5;                // waypoints must stay this far from the walls
+const CAM_Z = 1.5, MAX_RANGE = 3.5, COS_INC = Math.cos(70 * Math.PI / 180);
+const MAX_ID = 49, MAX_SIZE = 30;  // marker IDs 0..49, room up to 30 m
+const svg = document.getElementById("svg");
+const tip = document.getElementById("tip");
+const $ = id => document.getElementById(id);
+
+// ------------------------------------------------------------------ state
+let room = [[0, 0], [6, 0], [6, 5], [0, 5]];   // corners, counter-clockwise
+let nodes = [];          // [[x, y], ...] unique points; the closing point is implied by `closed`
+let closed = false;
+let markers = [];        // [[id, x, y, nx, ny, z], ...]
+let mode = "path";
+let sel = -1;            // selected node / marker / corner index
+let selWall = -1;        // selected wall (room mode)
+let rev = null;          // python-side revision we were loaded from
+let speed = 0.8;
+let undo = [];
+let drag = null;
+let hover = null;
+let covOn = false, covCache = "", covKey = "";
+let view = null, K = 1;  // svg view box (frozen while dragging) and size scale
+
+// ------------------------------------------------------------------ Streamlit protocol
+function send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data || {}), "*"); }
+function commit() {
+  send("streamlit:setComponentValue", { value: {
+    rev, wp: emitPath(), room: room.map(p => [r2(p[0]), r2(p[1])]),
+    markers: markers.map(m => [m[0], +m[1].toFixed(3), +m[2].toFixed(3), +m[3].toFixed(4), +m[4].toFixed(4), +m[5].toFixed(2)]) }, dataType: "json" });
+}
+function fitHeight() { send("streamlit:setFrameHeight", { height: document.documentElement.scrollHeight + 2 }); }
+window.addEventListener("message", ev => {
+  const d = ev.data;
+  if (!d || d.type !== "streamlit:render") return;
+  const a = d.args || {};
+  speed = +a.speed || speed;
+  if (a.rev !== rev) {                       // python replaced room/path/markers (preset, random path, ...)
+    rev = a.rev;
+    if (a.room && a.room.length >= 3) room = ccw(a.room.map(p => [+p[0], +p[1]]));
+    const wp = (a.wp || []).map(p => [+p[0], +p[1]]);
+    closed = wp.length > 2 && dist(wp[0], wp[wp.length - 1]) < 0.05;
+    nodes = closed ? wp.slice(0, -1) : wp;
+    markers = (a.markers || []).map(m => m.map(Number));
+    sel = -1; selWall = -1; undo = []; view = null;
+    updateInspector();
+  }
+  render();
+});
+send("streamlit:componentReady", { apiVersion: 1 });
+new ResizeObserver(fitHeight).observe(document.body);
+
+// ------------------------------------------------------------------ geometry
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const r2 = v => Math.round(v * 100) / 100;
+const snap = (v, s = 0.05) => Math.round(v / s) * s;
+const Y = y => -y;                           // room y (up) -> svg y (down)
+function area2(P) { let s = 0; for (let i = 0; i < P.length; i++) { const a = P[i], b = P[(i + 1) % P.length]; s += a[0] * b[1] - b[0] * a[1]; } return s; }
+function ccw(P) { return area2(P) >= 0 ? P : P.slice().reverse(); }
+function edges() { return room.map((a, i) => [a, room[(i + 1) % room.length]]); }
+function edgeInfo(i) {                       // start, unit direction, length, inward normal
+  const a = room[i], b = room[(i + 1) % room.length], L = dist(a, b);
+  const d = L > 1e-9 ? [(b[0] - a[0]) / L, (b[1] - a[1]) / L] : [1, 0];
+  return { a, b, L, d, n: [-d[1], d[0]] };
+}
+function inPoly(p) {
+  let ins = false;
+  for (let i = 0, j = room.length - 1; i < room.length; j = i++) {
+    const [xi, yi] = room[i], [xj, yj] = room[j];
+    if ((yi > p[1]) !== (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) ins = !ins;
+  }
+  return ins;
+}
+function segDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+  const t = L2 ? clamp(((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2, 0, 1) : 0;
+  return Math.hypot(a[0] + t * dx - p[0], a[1] + t * dy - p[1]);
+}
+function wallDist(p) { let m = Infinity; for (const [a, b] of edges()) m = Math.min(m, segDist(p, a, b)); return m; }
+const nodeOK = p => inPoly(p) && wallDist(p) >= MARGIN - 1e-6;
+function crosses(a, b, c, d) {
+  const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
+function simplePoly(P) {
+  const n = P.length;
+  if (n < 3) return false;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
+    if (j === i + 1 || (i === 0 && j === n - 1)) continue;
+    if (crosses(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n])) return false;
+  }
+  return true;
+}
+function cleanRoom(P) {                      // drop duplicate and collinear corners
+  let changed = true;
+  P = P.map(p => [r2(p[0]), r2(p[1])]);
+  while (changed && P.length > 3) {
+    changed = false;
+    for (let i = 0; i < P.length; i++) {
+      const a = P[(i - 1 + P.length) % P.length], b = P[i], c = P[(i + 1) % P.length];
+      const cr = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+      if (dist(a, b) < 0.02 || Math.abs(cr) < 1e-4) { P.splice(i, 1); changed = true; break; }
+    }
+  }
+  return ccw(P);
+}
+function projectWall(p) {                    // nearest marker spot on any wall: {e, s, x, y, nx, ny}
+  let best = null;
+  room.forEach((_, i) => {
+    const E = edgeInfo(i);
+    if (E.L < 0.3) return;
+    const s = clamp((p[0] - E.a[0]) * E.d[0] + (p[1] - E.a[1]) * E.d[1], 0.15, E.L - 0.15);
+    const q = [E.a[0] + E.d[0] * s, E.a[1] + E.d[1] * s], dd = dist(p, q);
+    if (!best || dd < best.dd) best = { e: i, s, x: q[0], y: q[1], nx: E.n[0], ny: E.n[1], dd };
+  });
+  return best;
+}
+function placeOnWall(e, s) {
+  const E = edgeInfo(e), u = clamp(s, 0.15, Math.max(0.15, E.L - 0.15));
+  return [E.a[0] + E.d[0] * u, E.a[1] + E.d[1] * u, E.n[0], E.n[1]];
+}
+function lineOfSight(p, mx, my, nx, ny) {
+  const m = [mx + nx * 0.02, my + ny * 0.02];
+  for (const [a, b] of edges()) if (crosses(p, m, a, b)) return false;
+  return true;
+}
+function seenFrom(x, y) {                    // markers in range, facing this floor point, with no wall in between
+  let n = 0;
+  for (const [, mx, my, nx, ny, mz] of markers) {
+    const dx = x - mx, dy = y - my, dz = CAM_Z - mz, d = Math.hypot(dx, dy, dz);
+    if (d > 0.3 && d < MAX_RANGE && (nx * dx + ny * dy) / d >= COS_INC && lineOfSight([x, y], mx, my, nx, ny)) n++;
+  }
+  return n;
+}
+function bbox(P) {
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+function freeId() { const used = new Set(markers.map(m => m[0])); for (let i = 0; i <= MAX_ID; i++) if (!used.has(i)) return i; return -1; }
+function emitPath() { return (closed && nodes.length > 1 ? nodes.concat([nodes[0]]) : nodes).map(p => [r2(p[0]), r2(p[1])]); }
+function pathLength(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += dist(pts[i - 1], pts[i]); return L; }
+
+function natural2nd(u, y) {                  // second derivatives of a natural cubic spline (Thomas algorithm)
+  const n = u.length, M = new Array(n).fill(0);
+  if (n < 3) return M;
+  const c = new Array(n).fill(0), d = new Array(n).fill(0);
+  for (let i = 1; i < n - 1; i++) {
+    const h0 = u[i] - u[i - 1], h1 = u[i + 1] - u[i];
+    const a = h0, b = 2 * (h0 + h1), rhs = 6 * ((y[i + 1] - y[i]) / h1 - (y[i] - y[i - 1]) / h0);
+    const m = b - a * c[i - 1];
+    c[i] = h1 / m; d[i] = (rhs - a * d[i - 1]) / m;
+  }
+  for (let i = n - 2; i >= 1; i--) M[i] = d[i] - c[i] * M[i + 1];
+  return M;
+}
+function curve(pts, N = 320) {               // smooth path exactly like paths.path_curve: [{x, y, seg}]
+  if (pts.length < 2) return [];
+  const u = [0];
+  for (let i = 1; i < pts.length; i++) u.push(u[i - 1] + Math.max(dist(pts[i - 1], pts[i]), 1e-6));
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const Mx = natural2nd(u, xs), My = natural2nd(u, ys), out = [];
+  let k = 0;
+  for (let j = 0; j < N; j++) {
+    const t = u[u.length - 1] * j / (N - 1);
+    while (k < u.length - 2 && t > u[k + 1]) k++;
+    const h = u[k + 1] - u[k], A = (u[k + 1] - t) / h, B = (t - u[k]) / h;
+    const f = (v, M) => A * v[k] + B * v[k + 1] + ((A ** 3 - A) * M[k] + (B ** 3 - B) * M[k + 1]) * h * h / 6;
+    out.push({ x: f(xs, Mx), y: f(ys, My), seg: k });
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ edits
+function state() { return JSON.stringify({ room, nodes, closed, markers }); }
+function snapshot() { undo.push(state()); if (undo.length > 80) undo.shift(); }
+function restore(s) { s = JSON.parse(s); room = s.room; nodes = s.nodes; closed = s.closed; markers = s.markers; }
+function doUndo() {
+  if (!undo.length) return;
+  restore(undo.pop()); sel = -1; selWall = -1; view = null;
+  updateInspector(); render(); commit();
+}
+function clampToView(p) {
+  const [x0, y0, x1, y1] = bbox(room);
+  return [r2(clamp(p[0], x0, x1)), r2(clamp(p[1], y0, y1))];
+}
+function attachMarkers() { return markers.map(m => { const w = projectWall([m[1], m[2]]); return w ? [w.e, w.s] : [0, 0]; }); }
+function reattach(att) {
+  markers = markers.map((m, i) => { const q = placeOnWall(att[i][0], att[i][1]); return [m[0], q[0], q[1], q[2], q[3], m[5]]; });
+}
+
+function addNodeSmart() {
+  snapshot();
+  if (sel >= 0 && sel < nodes.length && (sel < nodes.length - 1 || closed) && nodes.length > 1) {
+    const a = nodes[sel], b = nodes[(sel + 1) % nodes.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1;
+    let m = [(a[0] + b[0]) / 2 - dy / L * 0.35, (a[1] + b[1]) / 2 + dx / L * 0.35];
+    if (!nodeOK(m)) m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    nodes.splice(sel + 1, 0, [r2(m[0]), r2(m[1])]); sel = sel + 1;
+  } else {
+    const last = nodes[nodes.length - 1], [x0, y0, x1, y1] = bbox(room);
+    let best = null, bestScore = -Infinity;
+    for (let x = x0 + MARGIN; x <= x1 - MARGIN; x += .25)
+      for (let y = y0 + MARGIN; y <= y1 - MARGIN; y += .25) {
+        const p = [x, y];
+        if (!nodeOK(p)) continue;
+        if (last) { const d = dist(p, last); if (d < 1.0 || d > 2.2) continue; }
+        const score = nodes.length ? Math.min(...nodes.map(q => dist(p, q))) : -wallDist(p);
+        if (score > bestScore) { bestScore = score; best = p; }
+      }
+    if (!best) { undo.pop(); return flash("No free spot found – click on the floor instead"); }
+    nodes.push([r2(best[0]), r2(best[1])]); sel = nodes.length - 1;
+  }
+  render(); commit();
+}
+function deleteSelected() {
+  if (mode === "path") {
+    if (sel < 0 || sel >= nodes.length) return flash("Select a node first (click it)");
+    snapshot(); nodes.splice(sel, 1); if (nodes.length < 3) closed = false; sel = -1;
+  } else if (mode === "markers") {
+    if (sel < 0 || sel >= markers.length) return flash("Select a marker first (click it)");
+    snapshot(); markers.splice(sel, 1); sel = -1; updateInspector();
+  } else {
+    if (sel < 0 || sel >= room.length) return flash("Select a corner first (click it)");
+    if (room.length <= 3) return flash("A room needs at least 3 corners");
+    const att = attachMarkers(), before = state(), P = room.slice(); P.splice(sel, 1);
+    if (!simplePoly(P)) return flash("Removing that corner would make walls cross");
+    undo.push(before); room = cleanRoom(P); reattachAll(); sel = -1; view = null;
+  }
+  render(); commit();
+}
+function reattachAll() {                      // after the corner list changed: snap every marker to its nearest wall
+  markers = markers.map(m => { const w = projectWall([m[1], m[2]]); return w ? [m[0], w.x, w.y, w.nx, w.ny, m[5]] : m; });
+}
+function splitWall(e, at) {
+  const E = edgeInfo(e);
+  if (E.L < 1.0) return flash("That wall is too short to split");
+  const w = Math.min(1.5, E.L / 3), c = clamp(at == null ? E.L / 2 : at, w / 2 + 0.2, E.L - w / 2 - 0.2);
+  const p1 = [E.a[0] + E.d[0] * (c - w / 2), E.a[1] + E.d[1] * (c - w / 2)], p2 = [E.a[0] + E.d[0] * (c + w / 2), E.a[1] + E.d[1] * (c + w / 2)];
+  snapshot();
+  room.splice(e + 1, 0, p1.slice(), p1.slice(), p2.slice(), p2.slice());
+  selWall = e + 2; sel = -1;
+  flash("Now drag the orange wall section in or out");
+  render();
+}
+function addMarkerSmart() {
+  const id = freeId();
+  if (id < 0) return flash("All 50 marker IDs are in use");
+  let best = null, bestD = -1;
+  room.forEach((_, i) => {
+    const E = edgeInfo(i);
+    for (let s = 0.3; s <= E.L - 0.3; s += 0.25) {
+      const q = placeOnWall(i, s);
+      const d = markers.length ? Math.min(...markers.map(m => dist([q[0], q[1]], [m[1], m[2]]))) : 1;
+      if (d > bestD) { bestD = d; best = q; }
+    }
+  });
+  if (!best) return flash("No free wall space");
+  snapshot();
+  markers.push([id, best[0], best[1], best[2], best[3], r2(1.2 + 0.1 * (id % 6))]);
+  sel = markers.length - 1; updateInspector();
+  render(); commit();
+}
+
+let flashT = 0;
+function flash(msg) { tip.textContent = msg; tip.style.opacity = 1; clearTimeout(flashT); flashT = setTimeout(() => tip.style.opacity = 0, 1800); }
+
+// ------------------------------------------------------------------ marker inspector
+function updateInspector() {
+  const on = mode === "markers" && sel >= 0 && sel < markers.length;
+  $("insp").hidden = !on;
+  if (!on) return fitHeight();
+  const m = markers[sel], w = projectWall([m[1], m[2]]), E = edgeInfo(w.e);
+  $("iId").value = m[0];
+  $("iPos").min = 0.15; $("iPos").max = Math.max(0.15, E.L - 0.15).toFixed(2); $("iPos").value = w.s.toFixed(2);
+  $("oPos").textContent = `${w.s.toFixed(2)} m`;
+  $("iZ").value = m[5]; $("oZ").textContent = `${(+m[5]).toFixed(2)} m`;
+  $("iNote").textContent = `on wall ${w.e + 1} (${E.L.toFixed(2)} m long) · camera is held at ${CAM_Z} m`;
+  fitHeight();
+}
+let inspSnap = false;
+function inspStart() { if (!inspSnap) { snapshot(); inspSnap = true; } }
+$("iPos").addEventListener("input", e => {
+  if (sel < 0) return; inspStart();
+  const m = markers[sel], w = projectWall([m[1], m[2]]), q = placeOnWall(w.e, +e.target.value);
+  markers[sel] = [m[0], q[0], q[1], q[2], q[3], m[5]];
+  $("oPos").textContent = `${(+e.target.value).toFixed(2)} m`; render();
+});
+$("iZ").addEventListener("input", e => {
+  if (sel < 0) return; inspStart();
+  markers[sel][5] = +e.target.value; $("oZ").textContent = `${(+e.target.value).toFixed(2)} m`; render();
+});
+["iPos", "iZ"].forEach(id => $(id).addEventListener("change", () => { inspSnap = false; commit(); }));
+$("iId").addEventListener("change", e => {
+  if (sel < 0) return;
+  const v = Math.round(+e.target.value);
+  if (!(v >= 0 && v <= MAX_ID)) { flash(`IDs go from 0 to ${MAX_ID}`); return updateInspector(); }
+  if (markers.some((m, i) => i !== sel && m[0] === v)) { flash(`ID ${v} is already used by another marker`); return updateInspector(); }
+  snapshot(); markers[sel][0] = v; render(); commit();
+});
+
+// ------------------------------------------------------------------ pointer handling (hit-testing in room coordinates)
+function toRoom(ev) {
+  const pt = svg.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+  const q = pt.matrixTransform(svg.getScreenCTM().inverse());
+  return [q.x, -q.y];
+}
+function nearest(list, p, r) { let b = -1, bd = r; list.forEach((q, i) => { const d = dist(q, p); if (d < bd) { bd = d; b = i; } }); return b; }
+const hitNode = p => nearest(nodes, p, .2 * K);
+const hitMarker = p => nearest(markers.map(m => [m[1], m[2]]), p, .28 * K);
+const hitCorner = p => nearest(room, p, .22 * K);
+function hitWall(p) { let b = -1, bd = .16 * K; edges().forEach(([a, c], i) => { const d = segDist(p, a, c); if (d < bd) { bd = d; b = i; } }); return b; }
+function hitCurve(p) {
+  const c = curve(emitPath()); let b = null, bd = .14 * K;
+  for (const s of c) { const d = Math.hypot(s.x - p[0], s.y - p[1]); if (d < bd) { bd = d; b = s; } }
+  return b;
+}
+
+// the svg is re-drawn on every click, so the browser's own dblclick never fires: detect double-clicks here
+let lastClick = { t: 0, p: [0, 0] };
+svg.addEventListener("pointerdown", ev => {
+  if (ev.button !== 0) return;
+  const p = toRoom(ev), now = performance.now();
+  if (now - lastClick.t < 400 && dist(p, lastClick.p) < 0.15 * K) {
+    lastClick = { t: 0, p };
+    drag = null;
+    return onDoubleClick(p);
+  }
+  lastClick = { t: now, p };
+  if (mode === "path") {
+    const i = hitNode(p);
+    if (i >= 0) { sel = i; drag = { kind: "node", i, moved: false, snap: state() }; }
+    else {
+      const c = hitCurve(p);
+      if (c) {                                   // click on the line -> insert a bend node there and drag it
+        snapshot();
+        nodes.splice(c.seg + 1, 0, clampToView(p)); sel = c.seg + 1;
+        drag = { kind: "node", i: sel, moved: true, snap: null };
+      } else drag = { kind: "floor", p, moved: false };
+    }
+  } else if (mode === "markers") {
+    const i = hitMarker(p);
+    if (i >= 0) { sel = i; drag = { kind: "marker", i, moved: false, snap: state() }; }
+    else drag = { kind: "wall", p, moved: false };
+    updateInspector();
+  } else {
+    const c = hitCorner(p), w = c < 0 ? hitWall(p) : -1;
+    if (c >= 0) { sel = c; selWall = -1; drag = { kind: "corner", i: c, moved: false, snap: state(), att: attachMarkers() }; }
+    else if (w >= 0) {
+      sel = -1; selWall = w;
+      drag = { kind: "edge", i: w, moved: false, snap: state(), att: attachMarkers(), p0: p, orig: room.map(q => q.slice()) };
+    } else { sel = -1; selWall = -1; drag = { kind: "none", p, moved: false }; }
+  }
+  svg.setPointerCapture(ev.pointerId);
+  render();
+});
+svg.addEventListener("pointermove", ev => {
+  const p = toRoom(ev);
+  const [x0, y0, x1, y1] = bbox(room);
+  const near = p[0] >= x0 - .2 && p[0] <= x1 + .2 && p[1] >= y0 - .2 && p[1] <= y1 + .2;
+  if (!drag && near) { tip.textContent = `x ${p[0].toFixed(2)} m · y ${p[1].toFixed(2)} m`; tip.style.opacity = 1; }
+  if (!drag) {
+    let h = null;
+    if (mode === "path") h = hitNode(p) >= 0 ? "grab" : hitCurve(p) ? "copy" : "crosshair";
+    else if (mode === "markers") h = hitMarker(p) >= 0 ? "grab" : "crosshair";
+    else { const w = hitCorner(p) < 0 ? hitWall(p) : -1; h = hitCorner(p) >= 0 ? "move" : w >= 0 ? (Math.abs(edgeInfo(w).d[0]) > Math.abs(edgeInfo(w).d[1]) ? "ns-resize" : "ew-resize") : "default"; }
+    svg.style.cursor = h;
+    const hv = mode === "markers" && hitMarker(p) < 0 && near ? projectWall(p) : null;
+    if (hv || hover) { hover = hv; render(); }
+    return;
+  }
+  if (drag.kind === "node") {
+    if (!drag.moved && drag.snap) undo.push(drag.snap);
+    drag.moved = true;
+    nodes[drag.i] = clampToView(p);
+    tip.textContent = `node ${drag.i + 1}: x ${nodes[drag.i][0].toFixed(2)} · y ${nodes[drag.i][1].toFixed(2)} m${nodeOK(nodes[drag.i]) ? "" : " · too close to a wall"}`;
+    tip.style.opacity = 1; render();
+  } else if (drag.kind === "marker") {
+    if (!drag.moved && drag.snap) undo.push(drag.snap);
+    drag.moved = true;
+    const m = markers[drag.i], w = projectWall(p);
+    if (w) markers[drag.i] = [m[0], w.x, w.y, w.nx, w.ny, m[5]];
+    updateInspector(); render();
+  } else if (drag.kind === "corner") {
+    if (!drag.moved) undo.push(drag.snap);
+    drag.moved = true;
+    room[drag.i] = [snap(clamp(p[0], -MAX_SIZE / 2, MAX_SIZE)), snap(clamp(p[1], -MAX_SIZE / 2, MAX_SIZE))];
+    reattach(drag.att);
+    tip.textContent = `corner: x ${room[drag.i][0].toFixed(2)} · y ${room[drag.i][1].toFixed(2)} m`; tip.style.opacity = 1;
+    render();
+  } else if (drag.kind === "edge") {
+    const i = drag.i, j = (i + 1) % room.length, a = drag.orig[i], b = drag.orig[j];
+    const L = dist(a, b) || 1, n = [-(b[1] - a[1]) / L, (b[0] - a[0]) / L];
+    const off = snap((p[0] - drag.p0[0]) * n[0] + (p[1] - drag.p0[1]) * n[1]);
+    if (Math.abs(off) < 1e-9 && !drag.moved) return;
+    if (!drag.moved) undo.push(drag.snap);
+    drag.moved = true;
+    room[i] = [a[0] + n[0] * off, a[1] + n[1] * off]; room[j] = [b[0] + n[0] * off, b[1] + n[1] * off];
+    reattach(drag.att);
+    tip.textContent = `wall moved ${off > 0 ? "in" : "out"} by ${Math.abs(off).toFixed(2)} m`; tip.style.opacity = 1;
+    render();
+  } else if (dist(p, drag.p) > .05) drag.moved = true;
+});
+svg.addEventListener("pointerleave", () => { if (!drag) { tip.style.opacity = 0; if (hover) { hover = null; render(); } } });
+svg.addEventListener("pointerup", ev => {
+  const d = drag; drag = null;
+  if (!d) return;
+  const p = toRoom(ev);
+  if (d.kind === "floor" && !d.moved) {        // click on the floor -> extend the path
+    if (!inPoly(p)) return flash("Click inside the room");
+    const q = clampToView(p), last = nodes[nodes.length - 1];
+    if (last && dist(q, last) < 0.15) return;
+    snapshot(); nodes.push(q); sel = nodes.length - 1;
+    if (!nodeOK(q)) flash("That node is closer than 0.5 m to a wall – drag it further in");
+    render(); commit(); return;
+  }
+  if (d.kind === "wall" && !d.moved) {         // click in marker mode -> stick a marker on the nearest wall
+    const id = freeId(); if (id < 0) return flash("All 50 marker IDs are in use");
+    const w = projectWall(p);
+    if (!w) return;
+    if (markers.some(m => dist([m[1], m[2]], [w.x, w.y]) < .3)) return flash("Too close to another marker");
+    snapshot(); markers.push([id, w.x, w.y, w.nx, w.ny, r2(1.2 + 0.1 * (id % 6))]); sel = markers.length - 1;
+    updateInspector(); render(); commit(); return;
+  }
+  if ((d.kind === "corner" || d.kind === "edge") && d.moved) {
+    const P = cleanRoom(room);
+    const [x0, y0, x1, y1] = bbox(P);
+    if (!simplePoly(P) || Math.abs(area2(P)) / 2 < 3 || x1 - x0 > MAX_SIZE || y1 - y0 > MAX_SIZE) {
+      restore(undo.pop()); flash("Walls can't cross, and the room must be 3 m² – 30 m across"); render(); return;
+    }
+    room = P; reattachAll();
+    sel = -1; selWall = -1; view = null;
+    render(); commit(); return;
+  }
+  if (d.kind === "floor" || d.kind === "wall" || d.kind === "none") { if (!d.moved) { if (mode !== "room") sel = -1; updateInspector(); } render(); return; }
+  if (d.moved) commit();
+  render();
+});
+function onDoubleClick(p) {
+  if (mode === "path") { const i = hitNode(p); if (i >= 0) { sel = i; deleteSelected(); } }
+  else if (mode === "markers") { const i = hitMarker(p); if (i >= 0) { sel = i; deleteSelected(); } }
+  else {
+    const c = hitCorner(p);
+    if (c >= 0) { sel = c; deleteSelected(); return; }
+    const w = hitWall(p);
+    if (w >= 0) { const E = edgeInfo(w); splitWall(w, (p[0] - E.a[0]) * E.d[0] + (p[1] - E.a[1]) * E.d[1]); }
+  }
+}
+window.addEventListener("keydown", ev => {
+  if (ev.target.tagName === "INPUT") return;
+  if ((ev.key === "Delete" || ev.key === "Backspace") && sel >= 0) { ev.preventDefault(); deleteSelected(); }
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); doUndo(); }
+  if (ev.key === "Escape") { sel = -1; selWall = -1; updateInspector(); render(); }
+});
+
+// ------------------------------------------------------------------ toolbar
+document.querySelectorAll(".seg button").forEach(b => b.onclick = () => {
+  mode = b.dataset.mode; sel = -1; selWall = -1; hover = null;
+  document.querySelectorAll(".seg button").forEach(x => x.classList.toggle("on", x === b));
+  $("pathTools").hidden = mode !== "path";
+  $("markerTools").hidden = mode !== "markers";
+  $("roomTools").hidden = mode !== "room";
+  if (mode === "markers" && !covOn) { covOn = true; $("cov").checked = true; }
+  updateInspector(); render();
+});
+$("addNode").onclick = addNodeSmart;
+$("delNode").onclick = deleteSelected;
+$("loop").onclick = () => {
+  if (nodes.length < 3 && !closed) return flash("Needs at least 3 nodes to loop back");
+  snapshot(); closed = !closed; render(); commit();
+};
+$("reverse").onclick = () => { if (nodes.length < 2) return; snapshot(); nodes.reverse(); sel = -1; render(); commit(); };
+$("clear").onclick = () => { snapshot(); nodes = []; closed = false; sel = -1; render(); commit(); flash("Click on the floor to place the first node"); };
+$("addMarker").onclick = addMarkerSmart;
+$("delMarker").onclick = deleteSelected;
+$("clearMarkers").onclick = () => { snapshot(); markers = []; sel = -1; updateInspector(); render(); commit(); };
+$("splitWall").onclick = () => selWall >= 0 ? splitWall(selWall) : flash("Click a wall first, then split it");
+$("delCorner").onclick = deleteSelected;
+$("undo").onclick = doUndo;
+$("cov").onchange = e => { covOn = e.target.checked; render(); };
+
+// ------------------------------------------------------------------ drawing
+function coverageSvg() {
+  const key = JSON.stringify([room, markers]);
+  if (key === covKey) return covCache;
+  const [x0, y0, x1, y1] = bbox(room), area = Math.abs(area2(room)) / 2;
+  const s = Math.max(0.1, Math.sqrt(area / 5000)), out = [];
+  const col = n => n === 0 ? "rgba(239,68,68,.17)" : n === 1 ? "rgba(250,204,21,.24)" : n === 2 ? "rgba(34,197,94,.18)" : "rgba(34,197,94,.34)";
+  for (let x = x0; x < x1 - 1e-9; x += s)
+    for (let y = y0; y < y1 - 1e-9; y += s) {
+      const c = [x + s / 2, y + s / 2];
+      if (!inPoly(c)) continue;
+      out.push(`<rect x="${x.toFixed(2)}" y="${Y(y + s).toFixed(2)}" width="${(s + .004).toFixed(3)}" height="${(s + .004).toFixed(3)}" fill="${col(seenFrom(c[0], c[1]))}"/>`);
+    }
+  covKey = key; covCache = out.join("");
+  return covCache;
+}
+
+function render() {
+  const [bx0, by0, bx1, by1] = bbox(room);
+  if (!view || !drag) {
+    const pad = 0.6 * Math.max(1, Math.max(bx1 - bx0, by1 - by0) / 7);
+    view = [bx0 - pad, -(by1 + pad), bx1 - bx0 + 2 * pad, by1 - by0 + 2 * pad + 0.2];
+    K = Math.max(1, Math.max(bx1 - bx0, by1 - by0) / 7);
+    svg.setAttribute("viewBox", view.map(v => v.toFixed(3)).join(" "));
+    svg.style.setProperty("--k", K);
+  }
+  const h = [], poly = room.map(p => `${p[0]},${Y(p[1])}`).join(" ");
+  const pts = emitPath(), c = curve(pts);
+  h.push(`<defs><clipPath id="clipRoom"><polygon points="${poly}"/></clipPath></defs>`);
+  h.push(`<rect class="outside" x="${view[0]}" y="${view[1]}" width="${view[2]}" height="${view[3]}"/>`);
+  h.push(`<polygon class="floor" points="${poly}"/>`);
+  if (covOn) h.push(`<g clip-path="url(#clipRoom)">${coverageSvg()}</g>`);
+  const g = [], step = K > 2 ? 1 : 0.5;
+  for (let x = Math.ceil(bx0 / step) * step; x < bx1; x += step) g.push(`<line class="${Math.abs(x % 1) > 1e-6 ? "g1" : "g2"}" x1="${x}" y1="${Y(by0)}" x2="${x}" y2="${Y(by1)}"/>`);
+  for (let y = Math.ceil(by0 / step) * step; y < by1; y += step) g.push(`<line class="${Math.abs(y % 1) > 1e-6 ? "g1" : "g2"}" x1="${bx0}" y1="${Y(y)}" x2="${bx1}" y2="${Y(y)}"/>`);
+  h.push(`<g clip-path="url(#clipRoom)">${g.join("")}</g>`);
+  const tick = K > 2 ? 2 : 1;
+  if (mode !== "room") for (let x = Math.ceil(bx0 / tick) * tick; x <= bx1 + 1e-9; x += tick) h.push(`<text class="axis" x="${x}" y="${Y(by0) + .3 * K}" text-anchor="middle">${x} m</text>`);
+  if (mode !== "room") for (let y = Math.ceil(by0 / tick) * tick + tick; y <= by1 + 1e-9; y += tick) h.push(`<text class="axis" x="${bx0 - .14 * K}" y="${Y(y) + .05 * K}" text-anchor="end">${y}</text>`);
+  h.push(`<polygon class="wall${mode === "room" ? " edit" : ""}" points="${poly}"/>`);
+
+  // wall lengths (room mode) and selected wall
+  if (mode === "room") {
+    room.forEach((_, i) => {
+      const E = edgeInfo(i);
+      if (E.L < 0.05) return;
+      const mx = (E.a[0] + E.b[0]) / 2 - E.n[0] * .28 * K, my = (E.a[1] + E.b[1]) / 2 - E.n[1] * .28 * K;
+      h.push(`<text class="dim edit" x="${mx}" y="${Y(my)}">${E.L.toFixed(2)} m</text>`);
+    });
+    if (selWall >= 0 && selWall < room.length) {
+      const E = edgeInfo(selWall);
+      h.push(`<line class="wsel" x1="${E.a[0]}" y1="${Y(E.a[1])}" x2="${E.b[0]}" y2="${Y(E.b[1])}"/>`);
+    }
+  }
+
+  // path
+  let blindFrac = 0;
+  const faint = mode !== "path";
+  if (c.length) {
+    const d = c.map((s, i) => `${i ? "L" : "M"}${s.x.toFixed(3)} ${Y(s.y).toFixed(3)}`).join("");
+    h.push(`<path class="curve${faint ? " faint" : ""}" d="${d}"/>`);
+    let blind = 0, seg = "", prev = false;
+    for (const s of c) {
+      const b = seenFrom(s.x, s.y) === 0;
+      if (b) { blind++; seg += `${prev ? "L" : "M"}${s.x.toFixed(3)} ${Y(s.y).toFixed(3)}`; }
+      prev = b;
+    }
+    blindFrac = blind / c.length;
+    if (seg && mode !== "room") h.push(`<path class="blind" d="${seg}"/>`);
+    let acc = 0, next = .6;
+    for (let i = 1; i < c.length - 1; i++) {
+      acc += Math.hypot(c[i].x - c[i - 1].x, c[i].y - c[i - 1].y);
+      if (acc >= next) {
+        next += 1.0 * K;
+        const ang = Math.atan2(-(c[i + 1].y - c[i - 1].y), c[i + 1].x - c[i - 1].x) * 180 / Math.PI;
+        h.push(`<path class="arrow" opacity="${faint ? .45 : 1}" transform="translate(${c[i].x.toFixed(3)} ${Y(c[i].y).toFixed(3)}) rotate(${ang.toFixed(1)}) scale(${K})" d="M.09 0 L-.06 .065 L-.03 0 L-.06 -.065Z"/>`);
+      }
+    }
+  }
+
+  // markers on the walls
+  markers.forEach((m, i) => {
+    const [id, x, y, nx, ny] = m, s = .2 * K, on = mode === "markers" && i === sel;
+    const tx = x + nx * .32 * K, ty = y + ny * .32 * K;
+    h.push(`<g opacity="${mode === "room" ? .6 : 1}">${on ? `<circle cx="${x}" cy="${Y(y)}" r="${.24 * K}" fill="rgba(245,158,11,.22)" stroke="#f59e0b" stroke-width="${.03 * K}"/>` : ""}
+      <rect x="${x - s / 2}" y="${Y(y) - s / 2}" width="${s}" height="${s}" fill="#111827" rx="${.02 * K}"/>
+      <rect x="${x - s / 4}" y="${Y(y) - s / 4}" width="${s / 2}" height="${s / 2}" fill="#fff"/>
+      <rect x="${x - s / 8}" y="${Y(y) - s / 8}" width="${s / 4}" height="${s / 4}" fill="#111827"/>
+      <text class="mk-lbl" x="${tx}" y="${Y(ty)}">${id}</text></g>`);
+  });
+  if (hover && mode === "markers") h.push(`<rect class="ghost" x="${hover.x - .1 * K}" y="${Y(hover.y) - .1 * K}" width="${.2 * K}" height="${.2 * K}"/>`);
+
+  // path nodes
+  nodes.forEach((n, i) => {
+    const isStart = i === 0, isEnd = i === nodes.length - 1 && !closed && nodes.length > 1, on = mode === "path" && i === sel;
+    const bad = !nodeOK(n);
+    const fill = bad ? "#dc2626" : isStart ? "#16a34a" : isEnd ? "#0f172a" : "#2563eb";
+    const op = mode === "path" ? 1 : .45;
+    if (isStart) h.push(`<circle cx="${n[0]}" cy="${Y(n[1])}" r="${.22 * K}" fill="rgba(34,197,94,.22)" stroke="#16a34a" stroke-width="${.02 * K}" opacity="${op}"/>`);
+    if (on) h.push(`<circle cx="${n[0]}" cy="${Y(n[1])}" r="${.2 * K}" fill="none" stroke="#f59e0b" stroke-width="${.04 * K}"/>`);
+    h.push(`<g class="node" opacity="${op}"><circle cx="${n[0]}" cy="${Y(n[1])}" r="${.13 * K}" fill="${fill}"/><text x="${n[0]}" y="${Y(n[1])}">${i + 1}</text></g>`);
+    if (isStart) h.push(`<text class="lbl" x="${n[0]}" y="${Y(n[1]) - .27 * K}" opacity="${op}">${closed ? "START / END" : "START"}</text>`);
+    if (isEnd) h.push(`<text class="lbl" x="${n[0]}" y="${Y(n[1]) - .2 * K}" opacity="${op}">END</text>`);
+  });
+
+  // room corners (room mode)
+  if (mode === "room") room.forEach((q, i) => {
+    const on = i === sel;
+    h.push(`<g class="corner">${on ? `<circle cx="${q[0]}" cy="${Y(q[1])}" r="${.2 * K}" fill="none" stroke="#f59e0b" stroke-width="${.04 * K}"/>` : ""}
+      <circle cx="${q[0]}" cy="${Y(q[1])}" r="${.12 * K}" fill="#1e293b" stroke="#fff" stroke-width="${.03 * K}"/></g>`);
+  });
+  svg.innerHTML = h.join("");
+
+  // toolbar state
+  $("loop").classList.toggle("active", closed);
+  $("loop").textContent = closed ? "⟲ Looping to start" : "⟲ Loop to start";
+  $("delNode").disabled = !(sel >= 0 && mode === "path");
+  $("delMarker").disabled = !(sel >= 0 && mode === "markers");
+  $("delCorner").disabled = !(sel >= 0 && mode === "room");
+  $("splitWall").disabled = !(selWall >= 0 && mode === "room");
+  $("undo").disabled = !undo.length;
+
+  // stats
+  const L = pathLength(pts), st = [], area = Math.abs(area2(room)) / 2;
+  const badNodes = nodes.map((n, i) => nodeOK(n) ? 0 : i + 1).filter(Boolean);
+  st.push(`<span class="pill">room ${(bx1 - bx0).toFixed(1)} × ${(by1 - by0).toFixed(1)} m · ${area.toFixed(0)} m² · ${room.length} corners</span>`);
+  st.push(`<span class="pill">${nodes.length} node${nodes.length === 1 ? "" : "s"}</span>`);
+  st.push(`<span class="pill ${L < 3 && pts.length >= 2 ? "bad" : ""}">${L.toFixed(1)} m long</span>`);
+  if (L > 0) st.push(`<span class="pill">≈ ${Math.round(L / speed + 1.5)} s walk at ${speed} m/s</span>`);
+  st.push(`<span class="pill ${markers.length ? "" : "bad"}">${markers.length} marker${markers.length === 1 ? "" : "s"}</span>`);
+  if (c.length) {
+    const pc = Math.round((1 - blindFrac) * 100);
+    st.push(`<span class="pill ${pc >= 85 ? "good" : pc >= 50 ? "warn" : "bad"}">${pc}% of the path has a marker in view range</span>`);
+  }
+  if (closed) st.push(`<span class="pill good">closed loop</span>`);
+  if (badNodes.length) st.push(`<span class="pill bad">node ${badNodes.join(", ")} too close to a wall / outside</span>`);
+  if (pts.length < 2) st.push(`<span class="pill bad">add at least 2 nodes</span>`);
+  else if (L < 3) st.push(`<span class="pill bad">path must be ≥ 3 m</span>`);
+  else if (c.some(s => !inPoly([s.x, s.y]) || wallDist([s.x, s.y]) < .25)) st.push(`<span class="pill warn">curve swings close to a wall – soften that turn</span>`);
+  $("stats").innerHTML = st.join("");
+
+  const help = {
+    room: `<b>Drag a corner</b> to move it · <b>drag a wall</b> to push it in or pull it out · <b>double-click a wall</b> (or select it + ✂ Split wall) to cut out a section you can push in or pull out (alcove, L/T shapes) · <b>double-click a corner</b> to remove it. Markers stay stuck to their walls.`,
+    path: `<b>Drag</b> a node to move it · <b>click the blue line</b> to add a bend there · <b>click empty floor</b> to extend the path · <b>double-click</b> a node (or select + Delete) to remove it. Red parts of the path have no marker in view range.`,
+    markers: `<b>Click near a wall</b> to stick a marker there · <b>drag</b> a marker along the walls (it can move to another wall) · <b>click</b> a marker to set its exact position, height and ID · <b>double-click</b> to remove it.`,
+  }[mode];
+  const leg = covOn ? ` <span class="legend"><span><i style="background:rgba(239,68,68,.35)"></i>no marker</span><span><i style="background:rgba(250,204,21,.5)"></i>1</span><span><i style="background:rgba(34,197,94,.35)"></i>2</span><span><i style="background:rgba(34,197,94,.6)"></i>3+ markers in view range</span></span>` : "";
+  $("help").innerHTML = help + leg;
+  fitHeight();
+}
+render();
+</script>
+</body>
+</html>

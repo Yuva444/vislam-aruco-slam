@@ -6,3 +6,5 @@ data/raw/
 *.mp4
 !docs/*.mp4
 .DS_Store
+
+.early.coverage

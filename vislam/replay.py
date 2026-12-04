@@ -45,7 +45,7 @@ class Replay:
     fov_deg: float = 70.0
     cam_rate: float = 20.0
     bounds: tuple = (0, 6, 0, 5)          # xmin, xmax, ymin, ymax of the map view
-    room: tuple | None = None             # (Lx, Ly) outline for simulated data
+    room: list | None = None              # room outline [(x, y), ...] (simulated data)
     name: str = ""
     extra: dict = field(default_factory=dict)
 
@@ -113,11 +113,16 @@ def build_replay(ds, trajs: dict, est_map=None, min_gap_s=1.0, name="") -> Repla
         lo, hi = P.min(0), P.max(0)
     pad = max(0.8, 0.08 * float((hi - lo).max()))
     bounds = (lo[0] - pad, hi[0] + pad, lo[1] - pad, hi[1] + pad)
-    room = None
-    if ds.meta.get("simulated"):
+    room = None                                         # room outline as a closed list of corners
+    if ds.meta.get("room_poly"):
+        room = [tuple(map(float, q)) for q in ds.meta["room_poly"]]
+    elif ds.meta.get("simulated"):
         from .sim import ROOM
-        room = ROOM[:2]
-        bounds = (min(bounds[0], -0.5), max(bounds[1], room[0] + 0.5), min(bounds[2], -0.5), max(bounds[3], room[1] + 0.5))
+        room = [(0.0, 0.0), (ROOM[0], 0.0), (ROOM[0], ROOM[1]), (0.0, ROOM[1])]
+    if room:
+        R = np.asarray(room)
+        bounds = (min(bounds[0], R[:, 0].min() - 0.5), max(bounds[1], R[:, 0].max() + 0.5),
+                  min(bounds[2], R[:, 1].min() - 0.5), max(bounds[3], R[:, 1].max() + 0.5))
 
     return Replay(t, ds.gt_p if has_gt else None, view_dir(ds.gt_R) if has_gt else None, methods, seen, marker_pos,
                   no_marker_spans(t, seen, min_gap_s), fov, cam_rate, bounds, room,
@@ -187,8 +192,8 @@ def plotly_replay(rp: Replay, max_frames=240, trail_s=4.0, speed=1.0, height=720
 
     # ----------------------------- static scene
     if rp.room:
-        Lx, Ly = rp.room
-        add(go.Scatter(x=[0, Lx, Lx, 0, 0], y=[0, 0, Ly, Ly, 0], mode="lines", line=dict(color="#999", width=2),
+        add(go.Scatter(x=[q[0] for q in rp.room] + [rp.room[0][0]], y=[q[1] for q in rp.room] + [rp.room[0][1]], mode="lines",
+                       line=dict(color="#999", width=2),
                        hoverinfo="skip", showlegend=False), 1, 1)
     if has_gt:
         add(go.Scatter(x=rp.gt_p[:, 0], y=rp.gt_p[:, 1], mode="lines", line=dict(color="rgba(0,0,0,.18)", width=1, dash="dash"),
@@ -377,8 +382,7 @@ def render_video(rp: Replay, path="replay.mp4", fps=20, speed=1.0, trail_s=4.0, 
     axm.set_xlim(x0, x1); axm.set_ylim(y0, y1); axm.set_aspect("equal"); axm.grid(alpha=.3)
     axm.set_xlabel("x [m]"); axm.set_ylabel("y [m]")
     if rp.room:
-        Lx, Ly = rp.room
-        axm.plot([0, Lx, Lx, 0, 0], [0, 0, Ly, Ly, 0], color="0.55", lw=2, zorder=1)
+        axm.plot([q[0] for q in rp.room] + [rp.room[0][0]], [q[1] for q in rp.room] + [rp.room[0][1]], color="0.55", lw=2, zorder=1)
     if has_gt:
         axm.plot(rp.gt_p[:, 0], rp.gt_p[:, 1], "--", color="0.8", lw=1, zorder=1)
     mart = {}

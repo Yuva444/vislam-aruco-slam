@@ -8,6 +8,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.spatial.transform import Rotation as Rot
 from .dataset import Dataset
+from .paths import _crosses
 from .geometry import GRAVITY, T_BC_DEFAULT, make_T, inv_T, Exp
 
 ROOM = (6.0, 5.0, 2.8)
@@ -47,15 +48,18 @@ class SimConfig:
     p_miss: float = 0.1
     p_outlier: float = 0.0
     blackouts: tuple = ()            # ((t0, t1), ...) windows with no marker visible
+    slots: dict = None               # custom marker placement {id: (x, y, nx, ny, z)}; None -> SLOTS
+    room_poly: tuple = None          # room corners ((x, y), ...); walls block the view of markers behind them
     vo_sigma: float = 0.05           # m/s
     vo_scale_sigma: float = 0.05     # initial scale error of the VO source
     name: str = "sim"
 
 
-def make_markers(ids, size=0.18):
+def make_markers(ids, size=0.18, slots=None):
+    slots = SLOTS if slots is None else slots
     out = {}
     for i in ids:
-        x, y, nx, ny, z = SLOTS[i]
+        x, y, nx, ny, z = slots[i]
         n = np.array([nx, ny, 0.0])
         up = np.array([0, 0, 1.0])
         xm = np.cross(up, n)
@@ -77,6 +81,14 @@ def _perturb(T, d, cfg, rng):
         out = make_T(Exp(ax * np.radians(rng.uniform(25, 60))) @ out[:3, :3],
                      out[:3, 3] + rng.normal(0, 0.5, 3))
     return out
+
+
+def _occluded(c, m, walls):
+    """True if the straight line from camera c to marker point m (top view) passes through a wall."""
+    for a, b in walls:
+        if _crosses(c, m, a, b):
+            return True
+    return False
 
 
 def simulate(cfg: SimConfig = SimConfig()) -> Dataset:
@@ -116,7 +128,11 @@ def simulate(cfg: SimConfig = SimConfig()) -> Dataset:
     imu_acc = f_b + ba + rng.normal(0, cfg.acc_density * k / np.sqrt(dt), (n, 3))
     imu_gyr = w_b + bg + rng.normal(0, cfg.gyr_density * k / np.sqrt(dt), (n, 3))
 
-    markers = make_markers(cfg.marker_ids, cfg.marker_size)
+    markers = make_markers(cfg.marker_ids, cfg.marker_size, cfg.slots)
+    walls = []
+    if cfg.room_poly is not None:
+        RP = np.asarray(cfg.room_poly, float)
+        walls = list(zip(RP, np.roll(RP, -1, 0)))
     T_BC = T_BC_DEFAULT
     step = int(round(cfg.imu_rate / cfg.cam_rate))
     cam_idx = np.arange(0, n, step)
@@ -137,6 +153,8 @@ def simulate(cfg: SimConfig = SimConfig()) -> Dataset:
                 continue
             if nrm @ (c - m) / d < np.cos(np.radians(cfg.max_incidence_deg)):
                 continue
+            if walls and _occluded(c[:2], m[:2] + 0.02 * nrm[:2], walls):
+                continue
             n_vis += 1
             if blackout or rng.random() < cfg.p_miss:
                 continue
@@ -148,8 +166,12 @@ def simulate(cfg: SimConfig = SimConfig()) -> Dataset:
 
     meta = {"name": cfg.name, "simulated": True, "T_BC": T_BC.tolist(), "marker_size": cfg.marker_size,
             "vo_kind": "velocity", "start_pose": make_T(Rm[0], p[0]).tolist(), "sim_visible": n_vis,
-            "sim_detected": len(obs_f), "blackouts": [list(b) for b in cfg.blackouts], "config": cfg.__dict__ | {"marker_ids": list(cfg.marker_ids), "blackouts": [list(b) for b in cfg.blackouts]},
+            "sim_detected": len(obs_f), "blackouts": [list(b) for b in cfg.blackouts], "config": cfg.__dict__ | {"marker_ids": list(cfg.marker_ids), "blackouts": [list(b) for b in cfg.blackouts],
+                                       "slots": None if cfg.slots is None else {int(k): list(map(float, v)) for k, v in cfg.slots.items()}},
             "imu_rate": cfg.imu_rate, "cam_rate": cfg.cam_rate}
+    meta["config"]["room_poly"] = None if cfg.room_poly is None else [list(map(float, q)) for q in cfg.room_poly]
+    if cfg.room_poly is not None:
+        meta["room_poly"] = meta["config"]["room_poly"]
     return Dataset(t, imu_acc, imu_gyr, t[cam_idx], np.array(obs_f, int), np.array(obs_i, int),
                    np.array(obs_T).reshape(-1, 4, 4), np.array(vo_f, int), np.array(vo_v), meta,
                    p[cam_idx], Rm[cam_idx], markers)

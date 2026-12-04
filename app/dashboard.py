@@ -12,20 +12,17 @@ sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from vislam.dataset import Dataset, save_map, load_map
 from vislam.diagnostics import sensor_health
 from vislam.metrics import map_metrics, detection_stats
-from vislam.paths import PRESETS, ROOM, path_curve, path_length, random_path, validate_path
+from vislam.paths import PRESETS, ROOM, ROOM_PRESETS, path_length, random_path, rect_poly, validate_path, wall_markers
 from vislam.pipeline import METHODS, run_method
 from vislam.replay import COLORS, build_replay, plotly_replay, render_video
 from vislam.report import gap_stats, method_table, narrative
 from vislam.sim import SimConfig, SLOTS, simulate
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ui_kit as ui
+from room_editor import room_editor
 
-st.set_page_config(page_title="VISLAM-ArUco", page_icon="📍", layout="wide")
-st.markdown("""<style>
-.block-container {padding-top: 2rem; max-width: 1250px;}
-h1 {font-weight: 750; letter-spacing: -0.5px; font-size: 2.2rem !important;}
-div[data-testid="stMetric"] {background:#f3f6fb; border:1px solid #e3e9f3; border-radius:12px; padding:12px 16px;}
-.stButton > button[kind="primary"] {font-weight:650; padding:0.6rem 1.4rem;}
-.hint {color:#6b7280; font-size:0.92rem;}
-</style>""", unsafe_allow_html=True)
+st.set_page_config(page_title="VISLAM-ArUco", page_icon="📍", layout="wide", initial_sidebar_state="expanded")
+ui.setup()
 S = st.session_state
 
 DEFAULT_METHODS = ["IMU only", "VIO", "VIO + anchors (EKF)", "VIO + landmarks (graph SLAM)"]
@@ -57,87 +54,145 @@ def run_analysis(ds, methods, map_file=None):
     return res
 
 
-def room_fig(wp=None, height=430):
-    f = go.Figure()
-    f.add_shape(type="rect", x0=0, y0=0, x1=ROOM[0], y1=ROOM[1], line=dict(color="#9ca3af", width=2), fillcolor="#f7f9fc", layer="below")
-    P = np.array([(x, y) for x, y, *_ in SLOTS.values()])
-    f.add_trace(go.Scatter(x=P[:, 0], y=P[:, 1], mode="markers+text", text=[f"ID {i}" for i in SLOTS], textposition="top center",
-                           marker=dict(symbol="square", size=10, color="#111827"), name="ArUco markers", hoverinfo="skip"))
-    if wp is not None and len(wp) >= 2 and np.isfinite(wp).all():
-        c = path_curve(wp)
-        f.add_trace(go.Scatter(x=c[:, 0], y=c[:, 1], mode="lines", line=dict(color="#2563eb", width=3), name="Smoothed path", hoverinfo="skip"))
-        f.add_trace(go.Scatter(x=wp[:, 0], y=wp[:, 1], mode="markers+text", text=[str(i + 1) for i in range(len(wp))],
-                               textposition="middle center", textfont=dict(color="white", size=10),
-                               marker=dict(size=19, color="#2563eb"), name="Waypoints"))
-        f.add_trace(go.Scatter(x=[wp[0, 0]], y=[wp[0, 1]], mode="markers", marker=dict(size=27, color="rgba(34,197,94,.35)",
-                               line=dict(color="#16a34a", width=2)), name="Start", hoverinfo="skip"))
-    f.update_xaxes(range=[-0.5, ROOM[0] + 0.5], title="x [m]", gridcolor="#eef1f6", zeroline=False)
-    f.update_yaxes(range=[-0.5, ROOM[1] + 0.5], title="y [m]", scaleanchor="x", gridcolor="#eef1f6", zeroline=False)
-    f.update_layout(template="plotly_white", height=height, margin=dict(l=10, r=10, t=10, b=10), legend=dict(orientation="h", y=-0.15))
-    return f
+PRESET_ICONS = {"Rectangle loop": "▭", "L-shape": "⌐", "Zig-zag": "⩘", "S-curve": "∿", "Triangle loop": "△"}
+ROOM_ICONS = {"Rectangle 6 × 5 m": "▭", "Large hall 10 × 7 m": "⬜", "L-shaped room": "⌙", "T-shaped room": "⊤",
+              "U-shaped room": "⊔", "Corridor 12 × 2.5 m": "▬"}
+MARKER_SPACING = {"Dense": 2.0, "Normal": 2.75, "Sparse": 4.5}
+DEFAULT_ROOM = rect_poly(ROOM)
 
 
-def set_waypoints(wp):
-    S.wp = [[float(x), float(y)] for x, y in wp]
-    S.wp_ver = S.get("wp_ver", 0) + 1
+def is_default_room(room):
+    R = np.asarray(room, float)
+    return R.shape == (4, 2) and np.allclose(R, DEFAULT_ROOM)
+
+
+def default_markers(room=None):
+    """Marker rows [id, x, y, nx, ny, z] for the editor: the simulator's 8 standard slots in the default room,
+    else evenly spread along the walls."""
+    if room is None or is_default_room(room):
+        return [[i, *map(float, v)] for i, v in SLOTS.items()]
+    return wall_markers(room)
+
+
+def fit_preset(wp, room):
+    """Scale a preset drawn for the 6 x 5 m room into the bounding box of the current room."""
+    R = np.asarray(room, float)
+    lo, hi = R.min(0), R.max(0)
+    return (lo + np.asarray(wp, float) / np.array(ROOM[:2]) * (hi - lo)).round(2)
+
+
+def new_random_path():
+    """Callback: draw a random path with the current node count / loop setting and push it into the editor."""
+    try:
+        wp = random_path(int(np.random.default_rng().integers(1_000_000)), int(S.rand_nodes), bool(S.closed_loop), poly=S.room)
+        S.wp = [[float(x), float(y)] for x, y in wp]
+        S.ed_rev += 1
+        S.pop("rand_err", None)
+    except RuntimeError as e:
+        S.rand_err = str(e).capitalize() + "."
+
+
+def push_editor(wp=None, markers=None, room=None):
+    """Replace the room, path and/or markers shown in the room editor (preset, random path, marker set)."""
+    if room is not None:
+        S.room = [[float(x), float(y)] for x, y in room]
+    if wp is not None:
+        S.wp = [[float(x), float(y)] for x, y in wp]
+    if markers is not None:
+        S.mk = [[float(v) for v in m] for m in markers]
+    S.ed_rev += 1
     st.rerun()
 
 
 # ====================================================================================== step 1: data
 def planner():
+    S.setdefault("room", [list(p) for p in DEFAULT_ROOM])
     S.setdefault("wp", [list(p) for p in PRESETS["Rectangle loop"]])
-    S.setdefault("wp_ver", 0)
-    left, right = st.columns([1, 1.25], gap="large")
-    with left:
-        st.markdown("**① Choose how the person walks**")
-        c = st.columns([2, 1])
-        preset = c[0].selectbox("Preset path", list(PRESETS), label_visibility="collapsed")
-        if c[1].button("Use preset", use_container_width=True):
-            set_waypoints(PRESETS[preset])
-        r = st.columns([1, 1])
-        npts = r[0].number_input("Random path: waypoints", 3, 8, 5, help="How many corners the random path has")
-        closed = r[1].checkbox("Loop back to start", False, help="Lets graph SLAM close a loop", key="closed_loop")
-        if st.button("🎲 Generate a random path", use_container_width=True):
-            seed = int(np.random.default_rng().integers(1_000_000))
-            set_waypoints(random_path(seed, int(npts), closed))
-        st.markdown('<span class="hint">…or edit / add / delete waypoints below (room is 6 × 5 m, keep 0.5 m from the walls). '
-                    'Click the empty bottom row to add a point.</span>', unsafe_allow_html=True)
-        df = pd.DataFrame(S.wp, columns=["x [m]", "y [m]"])
-        ed = st.data_editor(df, num_rows="dynamic", hide_index=True, use_container_width=True, key=f"wp_editor_{S.wp_ver}",
-                            column_config={"x [m]": st.column_config.NumberColumn(min_value=0.0, max_value=ROOM[0], step=0.1, format="%.2f"),
-                                           "y [m]": st.column_config.NumberColumn(min_value=0.0, max_value=ROOM[1], step=0.1, format="%.2f")})
-    wp = ed.to_numpy(float) if len(ed) else np.zeros((0, 2))
-    errs, warns = validate_path(wp)
-    with right:
-        st.plotly_chart(room_fig(wp if not errs else None), use_container_width=True)
-    for e in errs:
-        st.error(e)
-    for w in warns:
-        st.warning(w)
-
-    st.markdown("**② Set the conditions**")
-    o = st.columns(4)
-    speed = o[0].slider("Walking speed [m/s]", 0.4, 1.4, 0.8, 0.1)
-    diff = o[1].select_slider("Sensor difficulty", list(DIFFICULTY), "Normal",
-                              help="Easy = clean sensors, markers rarely missed. Hard = noisy IMU & detections, 40 % missed markers, false detections, fast camera sway.")
-    seed = o[2].number_input("Noise seed", 0, 9999, 0, help="Same seed + same path = identical result")
+    S.setdefault("mk", default_markers())
+    S.setdefault("ed_rev", 0)
+    v = S.get("room_editor")                       # latest edit made in the room editor (component value)
+    if v and v.get("rev") == S.ed_rev:
+        S.wp, S.mk = v["wp"], v["markers"]
+        S.room = v.get("room") or S.room
+    wp = np.array(S.wp, float).reshape(-1, 2)
+    errs, warns = validate_path(wp, poly=S.room)
+    if not S.mk:
+        errs = errs + ["Place at least one ArUco marker on a wall (switch the editor to 🔲 Place markers)."]
     L = path_length(wp) if len(wp) > 1 else 0.0
-    dur = L / speed + 1.5
-    blk = o[3].checkbox("Hide all markers for a while", False, help="Simulates the camera being blocked / pointed at a blank wall")
-    blackouts = ()
-    if blk and dur > 8:
-        b = st.slider("Marker blackout window [s]", 0.0, float(round(dur, 1)), (float(round(dur * 0.35, 1)), float(round(dur * 0.35 + min(12, dur * 0.4), 1))), 0.5)
-        blackouts = ((b[0], b[1]),)
-    st.caption(f"Path length {L:.1f} m · walk takes ≈ {dur:.0f} s · {len(wp)} waypoints")
 
-    if st.button("▶ Simulate & analyse", type="primary", disabled=bool(errs)):
+    left, right = st.columns([1.75, 1], gap="medium")
+    with right:
+        with st.container(border=True):
+            st.markdown("**① Room**")
+            cols = st.columns(2)
+            for k, name in enumerate(ROOM_PRESETS):
+                if cols[k % 2].button(f"{ROOM_ICONS.get(name, '•')}  {name}", use_container_width=True, key=f"room_{k}"):
+                    room = ROOM_PRESETS[name]
+                    path = PRESETS["Rectangle loop"] if is_default_room(room) else random_path(k, 5, True, poly=room)
+                    push_editor(room=room, wp=path, markers=default_markers(room))
+            st.caption("Or reshape it yourself in **🏠 Edit room** mode: drag corners and walls, double-click a wall to split it.")
+        with st.container(border=True):
+            st.markdown("**② Walking path**")
+            cols = st.columns(2)
+            for k, name in enumerate(PRESETS):
+                if cols[k % 2].button(f"{PRESET_ICONS.get(name, '•')}  {name}", use_container_width=True, key=f"preset_{k}"):
+                    push_editor(wp=fit_preset(PRESETS[name], S.room))
+            st.markdown("**…or a random walk** (updates as you change these)")
+            st.slider("Number of nodes", 3, 8, 5, key="rand_nodes", on_change=new_random_path,
+                      help="How many corners the random path has")
+            st.toggle("Loop back to the start", False, key="closed_loop", on_change=new_random_path,
+                      help="Return to the start so graph SLAM can close a loop")
+            st.button("🎲 Another random path", use_container_width=True, on_click=new_random_path)
+            if S.get("rand_err"):
+                st.warning(S.rand_err)
+        with st.container(border=True):
+            st.markdown("**③ Markers on the walls**")
+            m = st.columns(3)
+            for k, (name, sp) in enumerate(MARKER_SPACING.items()):
+                if m[k].button(name, use_container_width=True, help=f"One marker about every {sp:g} m of wall"):
+                    push_editor(markers=wall_markers(S.room, sp))
+            st.caption("Or click near a wall in **🔲 Place markers** mode; click a marker to set its exact position, height and ID.")
+        with st.container(border=True):
+            st.markdown("**④ Walk & sensor conditions**")
+            speed = st.slider("Walking speed [m/s]", 0.4, 1.4, 0.8, 0.1)
+            diff = st.select_slider("Sensor difficulty", list(DIFFICULTY), "Normal",
+                                    help="Easy = clean sensors, markers rarely missed. Hard = noisy IMU & detections, 40 % missed markers, false detections, fast camera sway.")
+            seed = st.number_input("Noise seed", 0, 9999, 0, help="Same seed + same path = identical result")
+            dur = L / speed + 1.5
+            blackouts = ()
+            if st.toggle("Hide all markers for a while", False, help="Simulates the camera being blocked / pointed at a blank wall"):
+                if dur > 8:
+                    b = st.slider("Blackout window [s]", 0.0, float(round(dur, 1)),
+                                  (float(round(dur * 0.35, 1)), float(round(dur * 0.35 + min(12, dur * 0.4), 1))), 0.5)
+                    blackouts = ((b[0], b[1]),)
+                else:
+                    st.caption("The walk is too short for a blackout – make the path longer.")
+        for e in errs:
+            st.error(e)
+        for w in warns:
+            st.warning(w)
+        go_btn = st.button("▶ Simulate & analyse", type="primary", disabled=bool(errs), use_container_width=True)
+
+    with left:
+        room_editor(S.wp, S.mk, S.room, S.ed_rev, speed, key="room_editor")
+        with st.expander("📋 Exact coordinates"):
+            c = st.columns(2)
+            c[0].dataframe(pd.DataFrame(S.wp, columns=["x [m]", "y [m]"], index=pd.RangeIndex(1, len(S.wp) + 1, name="node")).round(2),
+                           use_container_width=True)
+            c[1].dataframe(pd.DataFrame([[int(r[0]), r[1], r[2], r[5]] for r in S.mk], columns=["ID", "x [m]", "y [m]", "height [m]"]).round(2),
+                           hide_index=True, use_container_width=True)
+
+    if go_btn:
         with st.status("Simulating the walk …", expanded=False) as stt:
+            slots = {int(r[0]): tuple(float(q) for q in r[1:6]) for r in S.mk}
             cfg = SimConfig(path=[(float(x), float(y)) for x, y in wp], seed=int(seed), speed=float(speed), blackouts=blackouts,
+                            slots=slots, marker_ids=tuple(sorted(slots)), room_poly=tuple(tuple(map(float, q)) for q in S.room),
                             name="My path", **DIFFICULTY[diff])
             S.ds = simulate(cfg)
             stt.update(label="Running IMU-only, VIO, anchored EKF and graph SLAM …")
         S.res = run_analysis(S.ds, DEFAULT_METHODS)
-        S.run_info = dict(wp=wp.tolist(), speed=speed, diff=diff, seed=int(seed), blackouts=blackouts, at=time.strftime("%H:%M:%S"))
+        S.run_info = dict(wp=wp.tolist(), speed=speed, diff=diff, seed=int(seed), blackouts=blackouts, markers=len(S.mk),
+                          at=time.strftime("%H:%M:%S"))
         S.pop("replay_video", None)
         st.rerun()
 
@@ -173,20 +228,17 @@ def results():
     info = S.get("run_info", {})
     rp = build_replay(ds, res["traj"], res["est_map"], 1.0, ds.meta.get("name", ""))
     table = method_table(ds, res["traj"])
-    st.divider()
-    st.subheader("Results")
+    ui.section("Results", "📊", "Every estimator was run on the same simulated walk and compared against the ground truth.")
     if info.get("at"):
-        st.caption(f"Run at {info['at']}" + (f" · speed {info['speed']} m/s · difficulty {info['diff']}" if "speed" in info else ""))
+        ui.chips([f"Run at {info['at']}", f"{len(ds.cam_t)} camera frames", f"speed {info['speed']} m/s" if "speed" in info else info.get("source", ""),
+                  f"difficulty {info['diff']}" if "diff" in info else "", "with ground truth" if ds.gt_p is not None else "no ground truth"])
 
     ate = {n: m.get("ate_rmse_m") for n, m in table.items() if m}
     if ate:
-        cols = st.columns(len(ate))
-        best = min(ate, key=ate.get)
-        for c, (n, v) in zip(cols, ate.items()):
-            c.metric(n, f"{v:.3f} m" if v < 10 else f"{v:.1f} m", "★ best" if n == best else None, delta_color="off")
-        st.caption("Average position error against the true path (lower is better).")
+        ui.kpi_cards(ate)
+        st.caption("Average position error against the true path (ATE RMSE, lower is better). The bar shows relative accuracy on a log scale.")
     with st.container(border=True):
-        st.markdown("##### What happened")
+        st.markdown("##### 🧠 What happened")
         for line in narrative(ds, rp, table):
             st.markdown(f"- {line}")
 
@@ -234,7 +286,7 @@ def results():
             f.update_yaxes(type="log", range=[-3, float(np.ceil(np.log10(top * 1.2)))], title="position error [m] (log scale)", gridcolor="#eef1f6")
             f.update_xaxes(title="time [s]", gridcolor="#eef1f6")
             f.update_layout(template="plotly_white", height=420, margin=dict(l=10, r=10, t=20, b=10), legend=dict(orientation="h", y=-0.2))
-            st.plotly_chart(f, use_container_width=True)
+            st.plotly_chart(ui.style_fig(f), use_container_width=True)
             gs = gap_stats(rp)
             rows = {n: {"Average error with markers [m]": d["mean_with_markers"], "Average error in marker-free gaps [m]": d["mean_in_gap"],
                         "Worst error in a gap [m]": d["worst_in_gap"]} for n, d in gs.items()}
@@ -245,7 +297,7 @@ def results():
                                    text=[f"{v:.3f}" for v in ate.values()], textposition="outside"))
             bar.update_layout(template="plotly_white", height=330, yaxis_title="ATE RMSE [m]", yaxis_type="log", margin=dict(l=10, r=10, t=30, b=10),
                               title="Average error per method")
-            st.plotly_chart(bar, use_container_width=True)
+            st.plotly_chart(ui.style_fig(bar), use_container_width=True)
 
     with t_map:
         view = st.radio("View", ["Top-down", "3D"], horizontal=True)
@@ -270,10 +322,16 @@ def results():
         else:
             fig.update_xaxes(title="x [m]", gridcolor="#eef1f6"); fig.update_yaxes(title="y [m]", scaleanchor="x", gridcolor="#eef1f6")
         # IMU-only can drift far outside the room; keep the view on the room
+        room = np.asarray(ds.meta.get("room_poly") or (DEFAULT_ROOM if ds.meta.get("simulated") else []), float).reshape(-1, 2)
+        if view == "Top-down" and len(room):
+            fig.add_trace(go.Scatter(x=np.r_[room[:, 0], room[0, 0]], y=np.r_[room[:, 1], room[0, 1]], mode="lines", name="Walls",
+                                     line=dict(color="#334155", width=3), hoverinfo="skip"))
         if view == "Top-down" and ds.gt_p is not None:
             lo, hi = ds.gt_p[:, :2].min(0) - 1.2, ds.gt_p[:, :2].max(0) + 1.2
-            fig.update_xaxes(range=[min(lo[0], -0.5), max(hi[0], ROOM[0] + 0.5)]); fig.update_yaxes(range=[min(lo[1], -0.5), max(hi[1], ROOM[1] + 0.5)])
-        st.plotly_chart(fig, use_container_width=True)
+            if len(room):
+                lo, hi = np.minimum(lo, room.min(0) - 0.5), np.maximum(hi, room.max(0) + 0.5)
+            fig.update_xaxes(range=[lo[0], hi[0]]); fig.update_yaxes(range=[lo[1], hi[1]])
+        st.plotly_chart(ui.style_fig(fig), use_container_width=True)
         if res["est_map"] and st.button("💾 Save estimated marker map to results/"):
             os.makedirs(f"{ROOT}/results", exist_ok=True)
             save_map(f"{ROOT}/results/map_saved.json", res["est_map"], ds.meta.get("marker_size", 0))
@@ -317,24 +375,29 @@ def results():
 
 
 # ====================================================================================== page
-st.title("📍 ArUco visual–inertial positioning")
-st.markdown('<span class="hint">Draw a walking path, press <b>Simulate &amp; analyse</b>, and see how well a camera + motion sensor can '
-            'track the walker — with and without printed markers on the walls.</span>', unsafe_allow_html=True)
+ui.hero()
 
 with st.sidebar:
-    st.header("Data source")
+    ui.sidebar_brand()
+    ui.side_heading("Data source")
     src = st.radio("Source", ["Design a path (simulate)", "Load saved dataset", "Record webcam"], label_visibility="collapsed")
     st.caption("Use *Design a path* to try ideas without any hardware. The other two are for real or previously saved recordings.")
     if "res" in S and st.button("🧹 Clear results"):
         for k in ("ds", "res", "run_info", "replay_video"):
             S.pop(k, None)
         st.rerun()
+    st.divider()
+    ui.legend(DEFAULT_METHODS)
+    st.write("")
+    ui.glossary()
 
 has_res = S.get("res") is not None
-with st.expander("1 · Data" if src != "Design a path (simulate)" else "1 · Design your path", expanded=not has_res):
+ui.stepper(has_res, src)
+with st.expander("🛠️  Data source" if src != "Design a path (simulate)" else "🛠️  Design the room, markers & walk", expanded=not has_res):
     {"Design a path (simulate)": planner, "Load saved dataset": dataset_picker, "Record webcam": webcam_recorder}[src]()
 
 if has_res:
     results()
 else:
-    st.info("Pick or draw a path above and press **▶ Simulate & analyse**. It takes about 10–20 seconds.")
+    ui.empty_state()
+ui.footer()
