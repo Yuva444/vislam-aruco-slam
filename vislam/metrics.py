@@ -19,12 +19,13 @@ def traj_metrics(traj, ds):
     e = np.linalg.norm(traj.p[ok] - ds.gt_p[ok], axis=1)
     R, t = align_se3(traj.p[ok], ds.gt_p[ok])
     e_al = np.linalg.norm((traj.p[ok] @ R.T + t) - ds.gt_p[ok], axis=1)
-    rot = (Rot.from_matrix(traj.R[ok]).inv() * Rot.from_matrix(ds.gt_R[ok])).magnitude()
     plen = float(np.linalg.norm(np.diff(ds.gt_p, axis=0), axis=1).sum())
     out = {"ate_rmse_m": float(np.sqrt((e ** 2).mean())), "ate_max_m": float(e.max()),
            "ate_aligned_rmse_m": float(np.sqrt((e_al ** 2).mean())),
-           "rot_rmse_deg": float(np.degrees(np.sqrt((rot ** 2).mean()))),
            "endpoint_drift_m": float(e[-1]), "path_len_m": plen, "drift_per_m": float(e[-1] / plen)}
+    if ds.meta.get("gt_has_rotation", True):      # real runs with tape-measured positions have no heading GT
+        rot = (Rot.from_matrix(traj.R[ok]).inv() * Rot.from_matrix(ds.gt_R[ok])).magnitude()
+        out["rot_rmse_deg"] = float(np.degrees(np.sqrt((rot ** 2).mean())))
     if np.linalg.norm(ds.gt_p[-1] - ds.gt_p[0]) < 0.3:   # closed loop in the ground truth
         out["loop_closure_residual_m"] = float(np.linalg.norm(traj.p[ok][-1] - traj.p[ok][0]))
     return out

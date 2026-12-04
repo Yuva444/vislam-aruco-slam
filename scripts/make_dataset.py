@@ -55,6 +55,7 @@ if a.map_gt:
 if a.gt:
     g = pd.read_csv(a.gt); gp = g[["x", "y", "z"]].to_numpy(float)
     ds.gt_p = np.column_stack([np.interp(ds.cam_t, g["t"] - t0, gp[:, j]) for j in range(3)])
-    ds.gt_R = np.tile(np.eye(3), (len(ds.cam_t), 1, 1))     # heading GT not provided -> rotation metrics invalid
+    ds.gt_R = np.tile(np.eye(3), (len(ds.cam_t), 1, 1))     # placeholder only
+    ds.meta["gt_has_rotation"] = False                      # heading GT not provided -> rotation metrics are skipped
 ds.save(a.out)
 print(f"{a.out}: {len(ds.cam_t)} frames, {len(ids)} detections, {len(ds.imu_t)} IMU samples, {len(vo_f)} VO rows")
