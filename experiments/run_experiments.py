@@ -104,11 +104,11 @@ def main():
     print("wrote", a.out)
 
 
-def write_markdown(allres, seeds, path):
+def write_markdown(allres, seeds, path, title=None):
     cols = [("ate_rmse_m", "ATE RMSE [m]"), ("rot_rmse_deg", "Rot RMSE [deg]"), ("endpoint_drift_m", "End drift [m]"),
             ("drift_per_m", "Drift/m"), ("loop_closure_residual_m", "Loop residual [m]"),
             ("marker_pos_err_mean_m", "Marker err [m]"), ("reloc_time_s", "Reloc time [s]")]
-    L = [f"# Simulated experiment results (mean ± std over {seeds} seeds)\n"]
+    L = [title or f"# Simulated experiment results (mean ± std over {seeds} seeds)\n"]
     for sc, d in allres.items():
         used = [c for c in cols if any(c[0] in m for m in d["summary"].values())]
         L += [f"## {sc}\n", f"Detection: {d['dataset']}\n",
@@ -116,7 +116,7 @@ def write_markdown(allres, seeds, path):
         for m, v in d["summary"].items():
             L.append(f"| {m} | " + " | ".join(f"{v[c[0]][0]:.3f} ± {v[c[0]][1]:.3f}" if c[0] in v else "–" for c in used) + " |")
         L.append("")
-    open(path, "w").write("\n".join(L))
+    open(path, "w", encoding="utf-8").write("\n".join(L))   # explicit UTF-8: Windows default would corrupt ±
 
 
 if __name__ == "__main__":
