@@ -1,0 +1,100 @@
+{
+  "sensor_health": {
+    "imu_rate_hz": 200.00000000000426,
+    "imu_jitter_ms": 1.1219407458987628e-12,
+    "imu_dropped_samples": 0,
+    "cam_rate_hz": 19.999999999999716,
+    "cam_dropped_frames": 0,
+    "duration_s": 26.495,
+    "stream_overlap_s": 26.45,
+    "cam_imu_time_offset_s": 0.0,
+    "accel_norm_mean": 9.815083303193791,
+    "detections_per_id": {
+      "0": 113,
+      "1": 65,
+      "2": 47,
+      "3": 49,
+      "4": 110,
+      "5": 43,
+      "6": 43,
+      "7": 41
+    }
+  },
+  "detections": {
+    "frames_with_marker_pct": 87.35849056603774,
+    "longest_marker_free_gap_s": 0.5,
+    "n_detections": 511,
+    "detection_success_pct": 89.96478873239437
+  },
+  "graph": {
+    "cost_initial": 3367.7498131100183,
+    "cost_final": 493.663329951456,
+    "nfev": 60,
+    "n_markers": 8,
+    "n_marker_obs": 511,
+    "status": 0,
+    "runtime_s": 2.349110300070606,
+    "n_keyframes": 54
+  },
+  "methods": {
+    "IMU only": {
+      "ate_rmse_m": 6.192348015783343,
+      "ate_max_m": 12.878396381829175,
+      "ate_aligned_rmse_m": 3.8445391516192817,
+      "rot_rmse_deg": 2.35162354244488,
+      "endpoint_drift_m": 12.878396381829175,
+      "path_len_m": 21.936267207028763,
+      "drift_per_m": 0.5870823992198049,
+      "loop_closure_residual_m": 12.882532860706716,
+      "runtime_s": 0.16385490004904568,
+      "marker_updates": 0,
+      "gated": 0,
+      "reloc_time_s": null
+    },
+    "VIO": {
+      "ate_rmse_m": 0.1266573472405665,
+      "ate_max_m": 0.23573470476438865,
+      "ate_aligned_rmse_m": 0.10352388531947436,
+      "rot_rmse_deg": 3.7560180345007,
+      "endpoint_drift_m": 0.2036242617981386,
+      "path_len_m": 21.936267207028763,
+      "drift_per_m": 0.009282539270532493,
+      "loop_closure_residual_m": 0.2013176154676522,
+      "runtime_s": 0.19302429992239922,
+      "marker_updates": 530,
+      "gated": 0,
+      "reloc_time_s": null
+    },
+    "VIO + anchors (EKF)": {
+      "ate_rmse_m": 0.02901099152437469,
+      "ate_max_m": 0.06348719400070109,
+      "ate_aligned_rmse_m": 0.026930623318721397,
+      "rot_rmse_deg": 0.36550115384634796,
+      "endpoint_drift_m": 0.01163608943713765,
+      "path_len_m": 21.936267207028763,
+      "drift_per_m": 0.0005304498403178296,
+      "loop_closure_residual_m": 0.009634627781074405,
+      "runtime_s": 0.26329739997163415,
+      "marker_updates": 1039,
+      "gated": 2,
+      "reloc_time_s": null
+    },
+    "VIO + landmarks (graph SLAM)": {
+      "ate_rmse_m": 0.05809454702002184,
+      "ate_max_m": 0.11951706763901648,
+      "ate_aligned_rmse_m": 0.03923540487193943,
+      "rot_rmse_deg": 1.4167655365647636,
+      "endpoint_drift_m": 0.05890086289073621,
+      "path_len_m": 21.936267207028763,
+      "drift_per_m": 0.002685090509467506,
+      "loop_closure_residual_m": 0.05170173938761857,
+      "runtime_s": 2.349110300070606
+    }
+  },
+  "map": {
+    "marker_pos_err_mean_m": 0.053047625716943055,
+    "marker_pos_err_max_m": 0.09712447255559972,
+    "marker_rot_err_mean_deg": 1.1599966355377302,
+    "n_markers_mapped": 8
+  }
+}

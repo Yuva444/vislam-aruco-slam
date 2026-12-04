@@ -11,6 +11,7 @@ Folder layout
 """
 import json
 import os
+import warnings
 from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial.transform import Rotation as Rot
@@ -19,13 +20,19 @@ from .geometry import T_from_rt, T_BC_DEFAULT
 
 def _w(path, header, arr):
     arr = np.asarray(arr)
+    if arr.size == 0:                                   # e.g. --vo none: header-only file
+        with open(path, "w") as fh:
+            fh.write(header + "\n")
+        return
     np.savetxt(path, arr.reshape(len(arr), -1), delimiter=",", header=header, comments="", fmt="%.9g")
 
 
 def _r(path, ncol):
     if not os.path.exists(path):
         return np.zeros((0, ncol))
-    a = np.loadtxt(path, delimiter=",", skiprows=1, ndmin=2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)        # header-only files are legal (no VO / no markers)
+        a = np.loadtxt(path, delimiter=",", skiprows=1, ndmin=2)
     return a if a.size else np.zeros((0, ncol))
 
 
