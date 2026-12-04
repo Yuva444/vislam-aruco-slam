@@ -1,0 +1,111 @@
+{
+  "name": "sim_E4_reloc_r1",
+  "simulated": true,
+  "T_BC": [
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      -1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      -1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "marker_size": 0.18,
+  "vo_kind": "velocity",
+  "start_pose": [
+    [
+      0.999392238601462,
+      0.03482522167598241,
+      -0.00153536913380435,
+      2.3
+    ],
+    [
+      -0.034859050806904573,
+      0.9984223736711311,
+      -0.04401829539800291,
+      1.2
+    ],
+    [
+      1.0842021724855044e-19,
+      0.04404506428787319,
+      0.999029545264742,
+      1.5
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "sim_visible": 184,
+  "sim_detected": 126,
+  "blackouts": [
+    [
+      0.0,
+      3.0
+    ]
+  ],
+  "config": {
+    "path": "reloc",
+    "laps": 1,
+    "seed": 101,
+    "speed": 0.8,
+    "ramp": 1.5,
+    "sway_deg": 40.0,
+    "marker_ids": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "marker_size": 0.18,
+    "imu_rate": 200.0,
+    "cam_rate": 20.0,
+    "imu_noise_scale": 1.0,
+    "acc_density": 0.01,
+    "gyr_density": 0.001,
+    "acc_rw": 0.001,
+    "gyr_rw": 0.0001,
+    "acc_bias0": 0.05,
+    "gyr_bias0": 0.005,
+    "max_range": 3.5,
+    "fov_deg": 70.0,
+    "max_incidence_deg": 70.0,
+    "det_noise_scale": 1.0,
+    "p_miss": 0.1,
+    "p_outlier": 0.0,
+    "blackouts": [
+      [
+        0.0,
+        3.0
+      ]
+    ],
+    "vo_sigma": 0.05,
+    "vo_scale_sigma": 0.05,
+    "name": "sim_E4_reloc_r1"
+  },
+  "imu_rate": 200.0,
+  "cam_rate": 20.0
+}
