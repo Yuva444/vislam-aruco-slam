@@ -30,6 +30,12 @@ ROOM_PRESETS = {
     "T-shaped room": [(3, 0), (6, 0), (6, 3), (9, 3), (9, 6), (0, 6), (0, 3), (3, 3)],
     "U-shaped room": [(0, 0), (9, 0), (9, 7), (6.5, 7), (6.5, 3), (2.5, 3), (2.5, 7), (0, 7)],
     "Corridor 12 × 2.5 m": rect_poly((12, 2.5)),
+    "Two rooms + doorway": [(0, 0), (5, 0), (5, 1.8), (6.2, 1.8), (6.2, 0), (11.2, 0), (11.2, 5), (6.2, 5), (6.2, 3.2),
+                            (5, 3.2), (5, 5), (0, 5)],
+}
+# walks that suit a room preset better than a random one (e.g. one that actually goes through the doorway)
+ROOM_PATHS = {
+    "Two rooms + doorway": [(1.2, 3.8), (1.4, 1.4), (3.8, 1.5), (5.6, 2.5), (7.4, 2.6), (9.8, 1.4), (10.0, 3.8), (7.6, 4.0)],
 }
 
 

@@ -99,7 +99,8 @@ div[data-testid="stExpander"] summary:hover { color: var(--brand); }
 .stButton > button[kind="primary"]:disabled { background: #cbd5e1; box-shadow:none; animation:none; }
 @keyframes sheen { 0%,100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
 div[data-testid="stMetric"] { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 16px; }
-div[data-testid="stMetricValue"] { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+div[data-testid="stMetricValue"] { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 1.45rem !important; }
+div[data-testid="stMetricValue"] > div { overflow: visible; text-overflow: clip; white-space: nowrap; }
 div[role="tablist"], div[data-baseweb="tab-list"] { gap: 6px; background: #eef2f8; padding: 5px; border-radius: 14px; width: fit-content; max-width:100%;
    overflow-x:auto; border: 0 !important; box-shadow: none !important; }
 div[role="tablist"] > div:not([data-testid="stTab"]) { display:none; }
@@ -240,7 +241,7 @@ def side_heading(text):
 def stepper(has_res, src):
     labels = {"Design a path (simulate)": ("Design room & path", "Run estimators", "Explore results"),
               "Load saved dataset": ("Pick a dataset", "Run estimators", "Explore results"),
-              "Record webcam": ("Record a clip", "Run estimators", "Explore results")}[src]
+              "Phone over Wi-Fi": ("Connect & record on the phone", "Build the dataset", "Analyse it")}[src]
     active = 2 if has_res else 0
     parts = []
     for i, t in enumerate(labels):

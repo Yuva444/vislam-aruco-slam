@@ -10,4 +10,5 @@ font = "sans serif"
 gatherUsageStats = false
 
 [server]
+maxUploadSize = 2000          # MB: phone videos can be large
 headless = false

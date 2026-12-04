@@ -50,6 +50,7 @@ meta = {"name": os.path.basename(a.out), "simulated": False, "T_BC": T_BC.tolist
         "vo_kind": "direction", "cam_imu_offset_s": a.time_offset, "K": K.tolist(), "dist": dist.tolist(),
         "imu_rate": float(1 / np.median(np.diff(t_imu)))}
 ds = Dataset(t_imu[keep] - t0, acc[keep], gyr[keep], cam_t - t0, fr, ids, Ts, vo_f, vo_v, meta)
+ds.meta["video"], ds.meta["video_frame0"] = os.path.abspath(a.video), 0          # lets the dashboard show the frames
 if a.map_gt:
     ds.map_gt = load_map(a.map_gt)
 if a.gt:

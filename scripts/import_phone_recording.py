@@ -124,6 +124,7 @@ meta = {"name": os.path.basename(a.out.rstrip("/\\")), "simulated": False, "T_BC
                    "sync": {k: float(v) for k, v in sync.items()}, "trim_start_s": a.trim_start,
                    "files": {"accel": acc_label, "gyro": gyr_label}, "session": smeta, "motion": ms}}
 ds, t0, f0 = assemble_dataset(t_imu, acc, gyr, frame_t + offset, fr, ids, Ts, vo_f, vo_v, meta, a.trim_start)
+ds.meta["video"], ds.meta["video_frame0"] = os.path.abspath(a.video), int(f0)     # lets the dashboard show the frames
 if a.map_gt:
     ds.map_gt = load_map(a.map_gt)
 if a.gt:

@@ -7,3 +7,5 @@ streamlit>=1.30                # dashboard
 plotly>=5.18                   # dashboard 3D view
 imageio-ffmpeg>=0.4          # MP4 export of the replay (bundles an ffmpeg binary)
 pytest>=7.0
+segno>=1.5                     # QR code for the phone-over-Wi-Fi page
+cryptography>=41               # HTTPS certificate for the phone link (works on Windows without openssl)

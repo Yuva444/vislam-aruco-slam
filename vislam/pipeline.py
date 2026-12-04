@@ -15,6 +15,7 @@ class Trajectory:
     pos_std: np.ndarray = None
     stats: dict = field(default_factory=dict)
     name: str = ""
+    pos_cov: np.ndarray = None        # (N,3,3) EKF position covariance per frame (filter methods only)
 
 
 def initial_pose(ds):
@@ -38,6 +39,7 @@ def run_filter(ds, marker_map=None, use_vo=True, init_pose=None, init_from_marke
     nF = len(ds.cam_t)
     P, Rm = np.full((nF, 3), np.nan), np.tile(np.eye(3), (nF, 1, 1))
     ok, sd = np.zeros(nF, bool), np.full(nF, np.nan)
+    PC = np.full((nF, 3, 3), np.nan)
     ekf = ESEKF(init_pose if init_pose is not None else initial_pose(ds), cfg)
     initialised = not init_from_marker
     t_loc, n_det_used = None, 0
@@ -58,6 +60,7 @@ def run_filter(ds, marker_map=None, use_vo=True, init_pose=None, init_from_marke
         if initialised:
             P[fi], Rm[fi], ok[fi] = ekf.p, ekf.R, True
             sd[fi] = np.sqrt(np.trace(ekf.P[:3, :3]) / 3)
+            PC[fi] = ekf.P[:3, :3]
 
     fi = 0
     for i in range(len(ds.imu_t) - 1):
@@ -74,7 +77,7 @@ def run_filter(ds, marker_map=None, use_vo=True, init_pose=None, init_from_marke
             ekf.predict(a, g, tb - ta)
     stats = {"runtime_s": time.perf_counter() - t0, "marker_updates": int(ekf.n_acc), "gated": ekf.n_rej,
              "reloc_time_s": None if t_loc is None else float(t_loc - ds.cam_t[0]) if init_from_marker else 0.0}
-    return Trajectory(P, Rm, ok, sd, stats, name)
+    return Trajectory(P, Rm, ok, sd, stats, name, PC)
 
 
 def run_slam(ds, kf_every=10, init_pose=None, cfg=EKFConfig(), verbose=False):
@@ -111,19 +114,20 @@ def run_slam(ds, kf_every=10, init_pose=None, cfg=EKFConfig(), verbose=False):
 METHODS = ["IMU only", "VIO", "VIO + anchors (EKF)", "VIO + landmarks (graph SLAM)", "Relocalisation (map + EKF)"]
 
 
-def run_method(ds, method, marker_map=None):
+def run_method(ds, method, marker_map=None, cfg=None):
     """Run one named method on a dataset.  Returns (Trajectory, estimated marker map or None, graph info or None).
 
     marker_map is the (surveyed / saved) map used by the anchor and relocalisation methods; default: ds.map_gt."""
     amap = marker_map if marker_map is not None else ds.map_gt
+    cfg = EKFConfig() if cfg is None else cfg
     if method == "IMU only":
-        return run_filter(ds, None, False), None, None
+        return run_filter(ds, None, False, cfg=cfg), None, None
     if method == "VIO":
-        return run_filter(ds, None, True), None, None
+        return run_filter(ds, None, True, cfg=cfg), None, None
     if method == "VIO + anchors (EKF)":
-        return run_filter(ds, amap, True), None, None
+        return run_filter(ds, amap, True, cfg=cfg), None, None
     if method == "Relocalisation (map + EKF)":
-        return run_filter(ds, amap, True, init_from_marker=True), None, None
+        return run_filter(ds, amap, True, init_from_marker=True, cfg=cfg), None, None
     if method == "VIO + landmarks (graph SLAM)":
-        return run_slam(ds)
+        return run_slam(ds, cfg=cfg)
     raise ValueError(f"unknown method {method!r}; choose from {METHODS}")

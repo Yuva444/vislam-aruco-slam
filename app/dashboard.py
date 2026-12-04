@@ -12,7 +12,8 @@ sys.path.insert(0, ROOT); sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from vislam.dataset import Dataset, save_map, load_map
 from vislam.diagnostics import sensor_health
 from vislam.metrics import map_metrics, detection_stats
-from vislam.paths import PRESETS, ROOM, ROOM_PRESETS, path_length, random_path, rect_poly, validate_path, wall_markers
+from vislam.paths import PRESETS, ROOM, ROOM_PATHS, ROOM_PRESETS, path_length, random_path, rect_poly, validate_path, wall_markers
+from vislam.placement import auto_place, path_coverage_stats
 from vislam.pipeline import METHODS, run_method
 from vislam.replay import COLORS, build_replay, plotly_replay, render_video
 from vislam.report import gap_stats, method_table, narrative
@@ -20,12 +21,16 @@ from vislam.sim import SimConfig, SLOTS, simulate
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import ui_kit as ui
 from room_editor import room_editor
+import panels
 
 st.set_page_config(page_title="VISLAM-ArUco", page_icon="📍", layout="wide", initial_sidebar_state="expanded")
 ui.setup()
 S = st.session_state
 
 DEFAULT_METHODS = ["IMU only", "VIO", "VIO + anchors (EKF)", "VIO + landmarks (graph SLAM)"]
+SOURCES = {"Design a path (simulate)": "Try ideas without hardware: shape a room, place markers, draw the walk.",
+           "Phone over Wi-Fi": "Use the phone as camera + IMU and remote: record on the phone, process on this laptop.",
+           "Load saved dataset": "Analyse a recorded or simulated dataset from the data/ folder."}
 DIFFICULTY = {
     "Easy": dict(imu_noise_scale=0.5, det_noise_scale=0.5, p_miss=0.05),
     "Normal": dict(),
@@ -38,15 +43,17 @@ EXPLAIN = {"ate_rmse_m": "Average position error [m] (ATE RMSE) — lower is bet
 
 
 # ====================================================================================== helpers
-def run_analysis(ds, methods, map_file=None):
-    amap = None
-    if map_file and not map_file.startswith("surveyed"):
-        amap = load_map(map_file)
+RELOC = "Relocalisation (map + EKF)"
+
+
+def run_analysis(ds, methods, reloc_map=None):
+    """Run every method.  reloc_map (a saved marker map, or "surveyed") adds the relocalisation method (experiment E4)."""
+    methods = list(methods) + ([RELOC] if reloc_map is not None else [])
     res = {"traj": {}, "est_map": None, "info": None}
     bar = st.progress(0.0, "Starting …")
     for n, m in enumerate(methods):
         bar.progress(n / len(methods), f"Running {m} …")
-        tr, mk, info = run_method(ds, m, amap)
+        tr, mk, info = run_method(ds, m, None if (m != RELOC or isinstance(reloc_map, str)) else reloc_map)
         res["traj"][m] = tr
         if mk is not None:
             res["est_map"], res["info"] = mk, info
@@ -56,7 +63,7 @@ def run_analysis(ds, methods, map_file=None):
 
 PRESET_ICONS = {"Rectangle loop": "▭", "L-shape": "⌐", "Zig-zag": "⩘", "S-curve": "∿", "Triangle loop": "△"}
 ROOM_ICONS = {"Rectangle 6 × 5 m": "▭", "Large hall 10 × 7 m": "⬜", "L-shaped room": "⌙", "T-shaped room": "⊤",
-              "U-shaped room": "⊔", "Corridor 12 × 2.5 m": "▬"}
+              "U-shaped room": "⊔", "Corridor 12 × 2.5 m": "▬", "Two rooms + doorway": "⧉"}
 MARKER_SPACING = {"Dense": 2.0, "Normal": 2.75, "Sparse": 4.5}
 DEFAULT_ROOM = rect_poly(ROOM)
 
@@ -128,7 +135,7 @@ def planner():
             for k, name in enumerate(ROOM_PRESETS):
                 if cols[k % 2].button(f"{ROOM_ICONS.get(name, '•')}  {name}", use_container_width=True, key=f"room_{k}"):
                     room = ROOM_PRESETS[name]
-                    path = PRESETS["Rectangle loop"] if is_default_room(room) else random_path(k, 5, True, poly=room)
+                    path = (PRESETS["Rectangle loop"] if is_default_room(room) else ROOM_PATHS.get(name) or random_path(k, 5, True, poly=room))
                     push_editor(room=room, wp=path, markers=default_markers(room))
             st.caption("Or reshape it yourself in **🏠 Edit room** mode: drag corners and walls, double-click a wall to split it.")
         with st.container(border=True):
@@ -151,6 +158,18 @@ def planner():
             for k, (name, sp) in enumerate(MARKER_SPACING.items()):
                 if m[k].button(name, use_container_width=True, help=f"One marker about every {sp:g} m of wall"):
                     push_editor(markers=wall_markers(S.room, sp))
+            a = st.columns([1.2, 1])
+            n_auto = a[0].slider("Auto-place how many", 2, 12, 6, key="auto_n", label_visibility="collapsed",
+                                 help="Number of markers the optimiser may use")
+            if a[1].button(f"⚡ Auto-place {n_auto}", use_container_width=True,
+                           help="Greedy optimiser: puts markers where every point of THIS walk sees at least two of them"):
+                mk = auto_place(S.room, S.wp, n_auto)
+                cs = path_coverage_stats(S.room, S.wp, mk)
+                S.auto_msg = (f"Placed {len(mk)} markers: {cs['seen_any'] * 100:.0f} % of the walk sees ≥ 1 marker, "
+                              f"{cs['seen_two'] * 100:.0f} % sees ≥ 2.")
+                push_editor(markers=mk)
+            if S.get("auto_msg"):
+                st.success(S.auto_msg, icon="⚡")
             st.caption("Or click near a wall in **🔲 Place markers** mode; click a marker to set its exact position, height and ID.")
         with st.container(border=True):
             st.markdown("**④ Walk & sensor conditions**")
@@ -167,6 +186,9 @@ def planner():
                     blackouts = ((b[0], b[1]),)
                 else:
                     st.caption("The walk is too short for a blackout – make the path longer.")
+        with st.container(border=True):
+            st.markdown("**⑤ Repeat run** (optional)")
+            reloc_map = panels.reloc_controls("plan")
         for e in errs:
             st.error(e)
         for w in warns:
@@ -190,9 +212,10 @@ def planner():
                             name="My path", **DIFFICULTY[diff])
             S.ds = simulate(cfg)
             stt.update(label="Running IMU-only, VIO, anchored EKF and graph SLAM …")
-        S.res = run_analysis(S.ds, DEFAULT_METHODS)
+        S.res = run_analysis(S.ds, DEFAULT_METHODS, reloc_map)
         S.run_info = dict(wp=wp.tolist(), speed=speed, diff=diff, seed=int(seed), blackouts=blackouts, markers=len(S.mk),
                           at=time.strftime("%H:%M:%S"))
+        S.run_cfg, S.run_room, S.run_wp = cfg, [list(q) for q in S.room], wp.tolist()      # for the experiment lab
         S.pop("replay_video", None)
         st.rerun()
 
@@ -202,24 +225,19 @@ def dataset_picker():
     if not found:
         st.info("No datasets in the data/ folder yet. Use 'Design a path' or record/convert your own.")
         return
-    c = st.columns([3, 1])
-    pick = c[0].selectbox("Dataset folder", found, format_func=os.path.basename)
-    if c[1].button("Load & analyse", type="primary", use_container_width=True):
+    pick = st.selectbox("Dataset folder", found, format_func=lambda p: os.path.relpath(p, ROOT))
+    st.markdown("**Camera & sensor status**")
+    ds = panels.dataset_preview(pick)
+    reloc_map = panels.reloc_controls("load", has_true_map=bool(ds.map_gt))
+    if st.button("▶ Load & analyse", type="primary"):
         S.ds = Dataset.load(pick)
-        S.res = run_analysis(S.ds, DEFAULT_METHODS)
+        S.res = run_analysis(S.ds, DEFAULT_METHODS, reloc_map)
         S.run_info = dict(at=time.strftime("%H:%M:%S"), source=os.path.basename(pick))
+        S.pop("run_cfg", None)
         S.pop("replay_video", None)
         st.rerun()
 
 
-def webcam_recorder():
-    secs = st.number_input("Duration [s]", 5, 600, 30)
-    name = st.text_input("Name", "run1")
-    if st.button("● Start recording"):
-        from record_webcam import record
-        with st.spinner("Recording …"):
-            n, d = record(f"{ROOT}/data/raw/{name}", secs)
-        st.success(f"{n} frames in {d:.1f}s → data/raw/{name}. Add the IMU CSV and run scripts/make_dataset.py.")
 
 
 # ====================================================================================== step 2: results
@@ -228,7 +246,16 @@ def results():
     info = S.get("run_info", {})
     rp = build_replay(ds, res["traj"], res["est_map"], 1.0, ds.meta.get("name", ""))
     table = method_table(ds, res["traj"])
-    ui.section("Results", "📊", "Every estimator was run on the same simulated walk and compared against the ground truth.")
+    ui.section("Results", "📊", "Every estimator was run on the same " + ("simulated walk" if ds.meta.get("simulated") else "recording")
+               + (" and compared against the ground truth." if ds.gt_p is not None else " (no ground truth: estimates only)."))
+    with st.popover("💾 Save this dataset"):
+        st.caption("Writes the camera, IMU, marker and ground-truth streams to data/<name> so the same run can be replayed later "
+                   "(Load saved dataset) or shared.")
+        nm = st.text_input("Folder name", ds.meta.get("name", "run").replace(" ", "_") + time.strftime("_%H%M%S"), key="save_name")
+        if st.button("Save", type="primary", key="save_ds"):
+            out = os.path.join(ROOT, "data", nm.strip().replace("/", "_"))
+            ds.save(out)
+            st.success(f"Saved to data/{os.path.basename(out)}")
     if info.get("at"):
         ui.chips([f"Run at {info['at']}", f"{len(ds.cam_t)} camera frames", f"speed {info['speed']} m/s" if "speed" in info else info.get("source", ""),
                   f"difficulty {info['diff']}" if "diff" in info else "", "with ground truth" if ds.gt_p is not None else "no ground truth"])
@@ -242,7 +269,17 @@ def results():
         for line in narrative(ds, rp, table):
             st.markdown(f"- {line}")
 
-    t_rep, t_err, t_map, t_tab, t_data = st.tabs(["🎬 Replay", "📉 Error analysis", "🗺️ Map", "📋 Metrics", "🔍 Markers & sensors"])
+    t_rep, t_err, t_unc, t_head, t_cam, t_map, t_tab, t_data, t_lab = st.tabs(
+        ["🎬 Replay", "📉 Error analysis", "🎯 Uncertainty", "🧭 Heading", "📷 Camera view", "🗺️ Map", "📋 Metrics",
+         "🔍 Markers & sensors", "🧪 Experiment lab"])
+    with t_unc:
+        panels.uncertainty_tab(ds, res, rp)
+    with t_head:
+        panels.heading_tab(ds, res, rp)
+    with t_cam:
+        panels.camera_tab(ds)
+    with t_lab:
+        panels.lab_tab()
 
     with t_rep:
         st.caption("Press ▶ Play or drag the slider. Black dot = true position · coloured dots = estimates · grey wedge = camera view direction · "
@@ -380,21 +417,22 @@ ui.hero()
 with st.sidebar:
     ui.sidebar_brand()
     ui.side_heading("Data source")
-    src = st.radio("Source", ["Design a path (simulate)", "Load saved dataset", "Record webcam"], label_visibility="collapsed")
-    st.caption("Use *Design a path* to try ideas without any hardware. The other two are for real or previously saved recordings.")
+    src = st.radio("Source", list(SOURCES), label_visibility="collapsed")
+    st.caption(SOURCES[src])
     if "res" in S and st.button("🧹 Clear results"):
         for k in ("ds", "res", "run_info", "replay_video"):
             S.pop(k, None)
         st.rerun()
     st.divider()
-    ui.legend(DEFAULT_METHODS)
+    ui.legend(DEFAULT_METHODS + [RELOC])
     st.write("")
     ui.glossary()
 
 has_res = S.get("res") is not None
 ui.stepper(has_res, src)
 with st.expander("🛠️  Data source" if src != "Design a path (simulate)" else "🛠️  Design the room, markers & walk", expanded=not has_res):
-    {"Design a path (simulate)": planner, "Load saved dataset": dataset_picker, "Record webcam": webcam_recorder}[src]()
+    {"Design a path (simulate)": planner, "Load saved dataset": dataset_picker,
+     "Phone over Wi-Fi": lambda: panels.phone_wifi(run_analysis)}[src]()
 
 if has_res:
     results()

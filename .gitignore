@@ -8,3 +8,5 @@ data/raw/
 .DS_Store
 
 .early.coverage
+# self-signed certificate + private key for the phone link
+.certs/

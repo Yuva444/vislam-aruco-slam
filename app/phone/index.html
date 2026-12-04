@@ -1,0 +1,242 @@
+<!doctype html>
+<!-- VISLAM-ArUco phone capture page, served by app/phone_hub.py over HTTPS on the laptop.
+     Records the rear camera (MediaRecorder) and the IMU (DeviceMotion) on the same phone clock, streams a preview and
+     live IMU to the laptop, obeys start/stop from the laptop, and uploads the full recording when it stops. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b1120">
+<title>VISLAM-ArUco · phone</title>
+<style>
+  :root { --ink:#e2e8f0; --mute:#8b9ab5; --line:rgba(148,163,184,.18); --grad:linear-gradient(120deg,#4f46e5,#2563eb 50%,#06b6d4); }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:#0b1120; color:var(--ink); font-family:-apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+  body { padding: max(14px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom)); }
+  header { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
+  .logo { width:34px; height:34px; border-radius:10px; background:var(--grad); display:grid; place-items:center; font-size:17px; }
+  header b { display:block; font-size:1rem; } header span { font-size:.74rem; color:var(--mute); }
+  .link { margin-left:auto; display:flex; align-items:center; gap:6px; font-size:.75rem; font-weight:700; color:var(--mute);
+          padding:5px 10px; border-radius:999px; border:1px solid var(--line); }
+  .dot { width:8px; height:8px; border-radius:50%; background:#ef4444; }
+  .dot.on { background:#22c55e; box-shadow:0 0 0 0 rgba(34,197,94,.7); animation:pulse 1.6s infinite; }
+  @keyframes pulse { 70% { box-shadow:0 0 0 8px rgba(34,197,94,0); } 100% { box-shadow:0 0 0 0 rgba(34,197,94,0); } }
+  .stage { position:relative; border-radius:20px; overflow:hidden; background:#020617; aspect-ratio:3/4; border:1px solid var(--line); }
+  video { width:100%; height:100%; object-fit:cover; display:block; }
+  .overlay { position:absolute; inset:auto 10px 10px 10px; display:flex; flex-wrap:wrap; gap:6px; }
+  .chip { background:rgba(11,17,32,.78); border:1px solid var(--line); border-radius:999px; padding:4px 10px; font-size:.75rem; font-weight:700; }
+  .chip.g { color:#86efac; } .chip.r { color:#fca5a5; }
+  .rec { position:absolute; top:10px; left:10px; display:none; align-items:center; gap:8px; background:rgba(127,29,29,.85);
+         padding:5px 12px; border-radius:999px; font-weight:800; font-size:.85rem; font-variant-numeric:tabular-nums; }
+  .rec.on { display:flex; } .rec i { width:9px; height:9px; border-radius:50%; background:#fff; animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.2; } }
+  .empty { position:absolute; inset:0; display:grid; place-items:center; text-align:center; padding:24px; color:var(--mute); font-size:.9rem; }
+  .row { display:flex; gap:8px; margin-top:12px; }
+  input { flex:1; min-width:0; background:#111a33; color:var(--ink); border:1px solid var(--line); border-radius:12px; padding:12px; font-size:1rem; }
+  button { font:inherit; border:0; border-radius:14px; padding:15px; font-size:1.02rem; font-weight:800; color:#fff; cursor:pointer; }
+  .primary { background:var(--grad); box-shadow:0 10px 24px -10px rgba(79,70,229,.8); width:100%; }
+  .stop { background:#dc2626; width:100%; }
+  .ghost { background:#111a33; border:1px solid var(--line); color:var(--ink); }
+  button:disabled { opacity:.45; }
+  .stats { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-top:12px; }
+  .stat { background:#111a33; border:1px solid var(--line); border-radius:14px; padding:10px; }
+  .stat b { display:block; font-size:1.15rem; font-variant-numeric:tabular-nums; } .stat span { font-size:.7rem; color:var(--mute); }
+  .msg { margin-top:12px; padding:12px; border-radius:14px; background:#111a33; border:1px solid var(--line); font-size:.86rem; line-height:1.45; color:#cbd5e1; }
+  .msg.warn { border-color:rgba(245,158,11,.5); color:#fde68a; } .msg.ok { border-color:rgba(34,197,94,.5); color:#bbf7d0; }
+  .bar { height:8px; border-radius:99px; background:#1e293b; overflow:hidden; margin-top:8px; } .bar i { display:block; height:100%; width:0; background:var(--grad); }
+  a { color:#93c5fd; }
+  ol { margin:6px 0 0 18px; padding:0; } li { margin:3px 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">📍</div>
+  <div><b>VISLAM-ArUco</b><span>phone → laptop capture</span></div>
+  <div class="link"><span class="dot" id="dot"></span><span id="linkTxt">laptop</span></div>
+</header>
+
+<div class="stage">
+  <video id="vid" playsinline muted autoplay></video>
+  <div class="empty" id="empty"><div>Tap <b>Connect camera &amp; sensors</b> below.<br><br>Hold the phone upright (portrait), rear camera facing where you walk.</div></div>
+  <div class="rec" id="rec"><i></i><span id="clock">0:00</span></div>
+  <div class="overlay" id="overlay"></div>
+</div>
+
+<div id="setup">
+  <div class="row"><button class="primary" id="connect">Connect camera &amp; sensors</button></div>
+</div>
+<div id="controls" hidden>
+  <div class="row"><input id="name" placeholder="recording name" autocomplete="off"></div>
+  <div class="row"><button class="primary" id="start">● Start recording</button></div>
+  <div class="row"><button class="stop" id="stop" hidden>■ Stop &amp; send to laptop</button></div>
+</div>
+
+<div class="stats">
+  <div class="stat"><b id="sImu">–</b><span>IMU rate</span></div>
+  <div class="stat"><b id="sCam">–</b><span>camera</span></div>
+  <div class="stat"><b id="sMk">–</b><span>markers (laptop)</span></div>
+</div>
+<div class="msg" id="msg">
+  <b>How to record</b>
+  <ol><li>Tap <b>Connect</b>, allow camera and motion.</li>
+  <li>Press <b>Start</b>, then <b>hold still for 3 s</b> (gyro bias + gravity).</li>
+  <li>Walk the experiment path, phone upright, markers in view.</li>
+  <li>Press <b>Stop</b> – the video and IMU go to the laptop automatically.</li></ol>
+</div>
+<div class="msg" id="up" hidden><span id="upTxt">Uploading…</span><div class="bar"><i id="upBar"></i></div></div>
+<div class="msg" id="dash" hidden></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let stream = null, recorder = null, chunks = [], mime = "", recording = false, tVideo0 = 0, tStart = 0;
+let samples = [], live = [], imuTimes = [], sensorsOn = false, lastCmd = null, pendingFrame = false, uploading = false;
+let wakeLock = null, frameTimer = null, recName = "";
+
+// ---------------------------------------------------------------- helpers
+const post = (path, body, type = "application/json") =>
+  fetch(path, { method: "POST", body: typeof body === "string" || body instanceof Blob ? body : JSON.stringify(body), headers: { "Content-Type": type } });
+function say(html, cls = "") { const m = $("msg"); m.className = "msg " + cls; m.innerHTML = html; }
+function fmt(s) { s = Math.floor(s); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; }
+function pickMime() {
+  for (const m of ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"])
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
+  return "";
+}
+
+// ---------------------------------------------------------------- sensors
+function onMotion(e) {
+  const a = e.accelerationIncludingGravity, r = e.rotationRate;
+  if (!a || !r || a.x == null || r.alpha == null) return;
+  const t = (e.timeStamp > 0 ? e.timeStamp : performance.now()) / 1000;
+  const row = [t, a.x, a.y, a.z, r.alpha, r.beta, r.gamma];
+  if (recording) samples.push(row);
+  live.push(row); imuTimes.push(t);
+  if (imuTimes.length > 120) imuTimes.shift();
+}
+async function connect() {
+  try {
+    if (typeof DeviceMotionEvent !== "undefined" && typeof DeviceMotionEvent.requestPermission === "function") {
+      const p = await DeviceMotionEvent.requestPermission();               // iOS: must come from a tap
+      if (p !== "granted") throw new Error("Motion & orientation access was denied (Settings → Safari → Motion & Orientation Access).");
+    }
+    window.addEventListener("devicemotion", onMotion);
+    stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+      video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } } });
+    $("vid").srcObject = stream; $("empty").hidden = true;
+    sensorsOn = true; $("setup").hidden = true; $("controls").hidden = false;
+    mime = pickMime();
+    if (!mime) say("This browser cannot record video (MediaRecorder missing). Use Safari on iOS 14.5+ or Chrome on Android.", "warn");
+    else say(`Ready. Recording as <b>${mime.split(";")[0]}</b>. Press <b>Start</b> here or on the laptop.`, "ok");
+    frameTimer = setInterval(sendFrame, 330);
+  } catch (err) {
+    say(`<b>Could not start the sensors.</b><br>${err.message || err}<br><br>The page must be opened over <b>https://</b> ` +
+        `(accept the certificate warning once), and camera + motion access must be allowed.`, "warn");
+  }
+}
+
+// ---------------------------------------------------------------- live link to the laptop
+function sendFrame() {
+  const v = $("vid");
+  if (!v.videoWidth || pendingFrame) return;
+  const w = 480, h = Math.round(w * v.videoHeight / v.videoWidth);
+  const c = sendFrame.c || (sendFrame.c = document.createElement("canvas"));
+  c.width = w; c.height = h;
+  c.getContext("2d").drawImage(v, 0, 0, w, h);
+  pendingFrame = true;
+  c.toBlob(b => {
+    post("/frame", b, "image/jpeg").then(r => r.json()).then(j => showMarkers(j.markers)).catch(() => {}).finally(() => pendingFrame = false);
+  }, "image/jpeg", 0.6);
+}
+function showMarkers(ids) {
+  $("sMk").textContent = ids && ids.length ? ids.join(", ") : "none";
+  $("overlay").innerHTML = (ids && ids.length ? ids.map(i => `<span class="chip g">ID ${i}</span>`).join("") : `<span class="chip r">no marker in view</span>`);
+}
+setInterval(() => {                                                       // live IMU + state, 2× per second
+  if (live.length) { const rows = live; live = []; post("/imu", rows.slice(-200)).catch(() => {}); }
+  post("/state", { recording, elapsed: recording ? (performance.now() / 1000 - tStart) : 0, sensors: sensorsOn, mime,
+                   w: $("vid").videoWidth, h: $("vid").videoHeight }).catch(() => {});
+  const rate = imuTimes.length > 2 ? (imuTimes.length - 1) / (imuTimes[imuTimes.length - 1] - imuTimes[0]) : 0;
+  $("sImu").textContent = rate ? `${rate.toFixed(0)} Hz` : "–";
+  const v = $("vid"); $("sCam").textContent = v.videoWidth ? `${v.videoWidth}×${v.videoHeight}` : "–";
+  if (recording) $("clock").textContent = fmt(performance.now() / 1000 - tStart);
+}, 500);
+async function poll() {
+  try {
+    const j = await (await fetch("/poll", { cache: "no-store" })).json();
+    $("dot").classList.add("on"); $("linkTxt").textContent = "laptop linked";
+    if (!$("name").value && j.name) $("name").value = j.name;
+    if (j.dashboard) { $("dash").hidden = false; $("dash").innerHTML = `Results appear on the laptop. To view them here: <a href="${j.dashboard}">${j.dashboard}</a>`; }
+    if (lastCmd === null) lastCmd = j.cmd_id;                             // ignore commands sent before this page opened
+    else if (j.cmd_id !== lastCmd) {
+      lastCmd = j.cmd_id;
+      if (j.cmd === "start" && sensorsOn && !recording) { if (j.name) $("name").value = j.name; start(); }
+      if (j.cmd === "stop" && recording) stop();
+      if (j.cmd === "start" && !sensorsOn) say("The laptop asked to start – tap <b>Connect camera &amp; sensors</b> first.", "warn");
+    }
+  } catch (e) { $("dot").classList.remove("on"); $("linkTxt").textContent = "laptop offline"; }
+  setTimeout(poll, 700);
+}
+
+// ---------------------------------------------------------------- recording
+function start() {
+  if (!stream || recording || uploading) return;
+  recName = ($("name").value || "").trim() || ("phone_" + new Date().toISOString().slice(0, 19).replace(/[-:T]/g, ""));
+  $("name").value = recName;
+  chunks = []; samples = [];
+  recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
+  recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+  recorder.onstart = () => { tVideo0 = performance.now() / 1000; };
+  recorder.onstop = upload;
+  tStart = performance.now() / 1000; tVideo0 = tStart;
+  recorder.start(1000);
+  recording = true;
+  $("rec").classList.add("on"); $("start").hidden = true; $("stop").hidden = false; $("name").disabled = true;
+  say("<b>Recording.</b> Hold still for 3 s, then walk the path. Keep markers in view where you can.", "ok");
+  if (navigator.wakeLock) navigator.wakeLock.request("screen").then(l => wakeLock = l).catch(() => {});
+}
+function stop() {
+  if (!recording) return;
+  recording = false;
+  recorder.stop();
+  $("rec").classList.remove("on"); $("stop").hidden = true;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+async function upload() {
+  uploading = true;
+  const type = (recorder.mimeType || mime || "video/webm").split(";")[0];
+  const ext = type.includes("mp4") ? "mp4" : type.includes("quicktime") ? "quicktime" : "webm";
+  const blob = new Blob(chunks, { type });
+  const duration = performance.now() / 1000 - tStart;
+  $("up").hidden = false; $("upTxt").textContent = `Sending ${(blob.size / 1e6).toFixed(1)} MB video to the laptop…`;
+  try {
+    await new Promise((ok, fail) => {
+      const x = new XMLHttpRequest();
+      x.open("POST", `/upload?kind=video&ext=${ext}&name=${encodeURIComponent(recName)}`);
+      x.upload.onprogress = e => { if (e.lengthComputable) $("upBar").style.width = (100 * e.loaded / e.total).toFixed(0) + "%"; };
+      x.onload = () => x.status === 200 ? ok() : fail(new Error(x.responseText));
+      x.onerror = () => fail(new Error("network error"));
+      x.send(blob);
+    });
+    $("upTxt").textContent = "Sending IMU…";
+    const v = $("vid");
+    const r = await post(`/upload?kind=imu&name=${encodeURIComponent(recName)}`,
+      { t_video0: tVideo0, samples, user_agent: navigator.userAgent, mime: type, width: v.videoWidth, height: v.videoHeight,
+        duration_s: duration, facing: "environment" });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "upload failed");
+    $("upTxt").textContent = `✓ Sent “${recName}”: ${fmt(duration)} of video and ${j.n_imu} IMU samples (${j.imu_rate_hz.toFixed(0)} Hz).`;
+    say("Done. On the laptop, open <b>Phone over Wi-Fi</b> and press <b>Build dataset &amp; analyse</b>.", "ok");
+  } catch (e) {
+    say(`<b>Upload failed:</b> ${e.message || e}. Keep this page open and press Start/Stop again, or check the Wi-Fi.`, "warn");
+  }
+  uploading = false;
+  $("start").hidden = false; $("name").disabled = false; $("name").value = "";
+}
+
+$("connect").onclick = connect;
+$("start").onclick = start;
+$("stop").onclick = stop;
+poll();
+</script>
+</body>
+</html>
