@@ -36,7 +36,7 @@ def gap_stats(rp):
 def narrative(ds, rp, table):
     """A few plain-English sentences summarising the run (markdown)."""
     L = []
-    ate = {n: m["ate_rmse_m"] for n, m in table.items() if m}
+    ate = {n: m["ate_rmse_m"] for n, m in table.items() if m.get("ate_rmse_m") is not None}
     if not ate or rp.gt_p is None:
         det = detection_stats(ds)
         return [f"Markers were detected in **{det['frames_with_marker_pct']:.0f} %** of camera frames "

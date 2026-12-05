@@ -261,9 +261,12 @@ def results():
                   f"difficulty {info['diff']}" if "diff" in info else "", "with ground truth" if ds.gt_p is not None else "no ground truth"])
 
     ate = {n: m.get("ate_rmse_m") for n, m in table.items() if m}
+    ate = {n: m["ate_rmse_m"] for n, m in table.items() if m.get("ate_rmse_m") is not None}
     if ate:
         ui.kpi_cards(ate)
         st.caption("Average position error against the true path (ATE RMSE, lower is better). The bar shows relative accuracy on a log scale.")
+    elif ds.gt_p is None:
+        st.info("This recording has no ground truth, so there is no error score. Trajectories and replay are still available.")
     with st.container(border=True):
         st.markdown("##### 🧠 What happened")
         for line in narrative(ds, rp, table):

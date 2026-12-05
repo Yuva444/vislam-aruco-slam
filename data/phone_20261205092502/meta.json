@@ -1,0 +1,99 @@
+{
+  "name": "phone_20261205092502",
+  "simulated": false,
+  "T_BC": [
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      -1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      -1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "marker_size": 0.18,
+  "vo_kind": "direction",
+  "cam_imu_offset_s": 0.5496,
+  "K": [
+    [
+      1004.5987693551938,
+      0.0,
+      360.0
+    ],
+    [
+      0.0,
+      1004.5987693551938,
+      640.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "dist": [
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "imu_rate": 60.0,
+  "source": {
+    "kind": "phone",
+    "mount": "portrait",
+    "axes_map": "-z,-x,y",
+    "imu": {
+      "acc_unit": "ms2",
+      "acc_sign": 1.0,
+      "still_accel_norm": 9.83078117776494,
+      "still_gravity_body": [
+        -6.259349724118522,
+        -0.8429932713302537,
+        7.533535819306014
+      ],
+      "gyro_bias_rad_s": [
+        -0.1397660439150397,
+        0.0516242174274818,
+        -0.026703944863209258
+      ],
+      "gyro_still_std": 0.21419016550077236,
+      "gyro_bias_removed": false,
+      "gravity_free": false,
+      "warnings": [
+        "gyro not still in the first 2 s (std 0.214 rad/s); gyro bias was not removed"
+      ]
+    },
+    "sync": {},
+    "trim_start_s": 0.0,
+    "files": {
+      "accel": "accelerometer.csv",
+      "gyro": "gyroscope.csv"
+    },
+    "session": {},
+    "motion": {
+      "duration_s": 5.766666666666684,
+      "gyro_max": 0.46126390537104806,
+      "gyro_p99": 0.4378064660037533,
+      "has_shake": false
+    }
+  },
+  "video": "C:\\Users\\mjgaj\\.antigravity-ide\\vislam-aruco-slam\\raw\\phone_20261205092502\\video.mp4",
+  "video_frame0": 0
+}

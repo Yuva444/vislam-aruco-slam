@@ -1,0 +1,14 @@
+{
+ "user_agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Mobile Safari/537.36",
+ "mime": "video/mp4",
+ "width": 720,
+ "height": 1280,
+ "t_video0": 12.746,
+ "duration_s": 3.7736000000238423,
+ "facing": "environment",
+ "n_imu": 225,
+ "imu_rate_hz": 59.88023956370243,
+ "imu_span_s": 3.721399999976157,
+ "time_offset_s": 0.2861000000238416,
+ "received_unix": 1796463128.3335743
+}
