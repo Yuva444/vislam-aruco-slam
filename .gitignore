@@ -10,3 +10,4 @@ data/raw/
 .early.coverage
 # self-signed certificate + private key for the phone link
 .certs/
+*.bak
