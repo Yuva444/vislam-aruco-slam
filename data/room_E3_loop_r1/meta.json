@@ -1,0 +1,109 @@
+{
+  "name": "room_E3_loop_r1",
+  "simulated": false,
+  "T_BC": [
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      -1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      -1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "marker_size": 0.15,
+  "vo_kind": "direction",
+  "cam_imu_offset_s": 4.0,
+  "K": [
+    [
+      892.2409239850015,
+      0.0,
+      285.77724404582597
+    ],
+    [
+      0.0,
+      891.6900766885149,
+      512.6569635804894
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "dist": [
+    0.28519977914603284,
+    -1.6447897810378949,
+    0.00020818778928790424,
+    -0.0006116210734115448,
+    2.9847617395408146
+  ],
+  "imu_rate": 100.0,
+  "source": {
+    "kind": "phone",
+    "mount": "portrait",
+    "axes_map": "-z,-x,y",
+    "imu": {
+      "acc_unit": "g",
+      "acc_sign": -1.0,
+      "still_accel_norm": 9.748946770091724,
+      "still_gravity_body": [
+        -2.2381941173168456,
+        -0.013927221680420498,
+        9.488532881946838
+      ],
+      "gyro_bias_rad_s": [
+        -0.03194501952300997,
+        0.09357058055418019,
+        -0.012708111647531146
+      ],
+      "gyro_still_std": 0.45327197389189106,
+      "gyro_bias_removed": false,
+      "gravity_free": false,
+      "warnings": [
+        "gyro not still in the first 2 s (std 0.453 rad/s); gyro bias was not removed"
+      ]
+    },
+    "sync": {},
+    "trim_start_s": 10.4,
+    "files": {
+      "accel": "AccelerometerUncalibrated.csv",
+      "gyro": "Gyroscope.csv"
+    },
+    "session": {
+      "device": "iPhone 14",
+      "platform": "ios",
+      "app_version": "1.71",
+      "recording_time": "2026-12-05_03-25-17",
+      "timezone": "Asia/Kolkata",
+      "sensors": "Accelerometer|Gyroscope|Annotation|GyroscopeUncalibrated|AccelerometerUncalibrated",
+      "sample_rate_ms": "0|0||0|0",
+      "epoch_ms": 1796441117357.0
+    },
+    "motion": {
+      "duration_s": 52.34999999999997,
+      "gyro_max": 5.27713189202118,
+      "gyro_p99": 3.0896447917031113,
+      "has_shake": true
+    }
+  },
+  "video": "/Users/yuvaundaviya/Documents/vislam-aruco-slam/data/raw/E3/video.mp4",
+  "video_frame0": 192,
+  "gt_has_rotation": false
+}

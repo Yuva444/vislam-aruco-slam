@@ -75,6 +75,14 @@ def run_filter(ds, marker_map=None, use_vo=True, init_pose=None, init_from_marke
             fi += 1
         if tb > ta and initialised:
             ekf.predict(a, g, tb - ta)
+            ta = ds.imu_t[-1]                                  # camera frames after the last IMU sample: hold the last reading
+    while fi < nF:
+        tf = ds.cam_t[fi]
+        if tf > ta and initialised:
+            ekf.predict(ds.imu_acc[-1], ds.imu_gyr[-1], tf - ta)
+        ta = max(ta, tf)
+        frame_update(fi)
+        fi += 1    
     stats = {"runtime_s": time.perf_counter() - t0, "marker_updates": int(ekf.n_acc), "gated": ekf.n_rej,
              "reloc_time_s": None if t_loc is None else float(t_loc - ds.cam_t[0]) if init_from_marker else 0.0}
     return Trajectory(P, Rm, ok, sd, stats, name, PC)
