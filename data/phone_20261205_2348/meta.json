@@ -1,0 +1,99 @@
+{
+  "name": "phone_20261205_2348",
+  "simulated": false,
+  "T_BC": [
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      -1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      -1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "marker_size": 0.18,
+  "vo_kind": "direction",
+  "cam_imu_offset_s": 0.1578,
+  "K": [
+    [
+      892.2409239850015,
+      0.0,
+      285.77724404582597
+    ],
+    [
+      0.0,
+      891.6900766885149,
+      512.6569635804894
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "dist": [
+    0.28519977914603284,
+    -1.6447897810378949,
+    0.00020818778928790424,
+    -0.0006116210734115448,
+    2.9847617395408146
+  ],
+  "imu_rate": 60.0,
+  "source": {
+    "kind": "phone",
+    "mount": "portrait",
+    "axes_map": "-z,-x,y",
+    "imu": {
+      "acc_unit": "ms2",
+      "acc_sign": 1.0,
+      "still_accel_norm": 9.841669560028908,
+      "still_gravity_body": [
+        -4.123800400593746,
+        -1.1672438842529949,
+        8.859473556568496
+      ],
+      "gyro_bias_rad_s": [
+        -0.04870016224394758,
+        -0.10699141408571386,
+        0.028110853512768975
+      ],
+      "gyro_still_std": 0.20756526424623267,
+      "gyro_bias_removed": false,
+      "gravity_free": false,
+      "warnings": [
+        "gyro not still in the first 2 s (std 0.208 rad/s); gyro bias was not removed"
+      ]
+    },
+    "sync": {},
+    "trim_start_s": 0.0,
+    "files": {
+      "accel": "accelerometer.csv",
+      "gyro": "gyroscope.csv"
+    },
+    "session": {},
+    "motion": {
+      "duration_s": 11.73333333333333,
+      "gyro_max": 0.7237378892873996,
+      "gyro_p99": 0.44576109577413386,
+      "has_shake": false
+    }
+  },
+  "video": "C:\\Users\\mjgaj\\.antigravity-ide\\vislam-aruco-slam\\raw\\phone_20261205_2348\\video.mp4",
+  "video_frame0": 0
+}

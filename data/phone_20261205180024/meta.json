@@ -1,0 +1,100 @@
+{
+  "name": "phone_20261205180024",
+  "simulated": false,
+  "T_BC": [
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.0
+    ],
+    [
+      -1.0,
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      -1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "marker_size": 0.18,
+  "vo_kind": "direction",
+  "cam_imu_offset_s": 0.5278,
+  "K": [
+    [
+      892.2409239850015,
+      0.0,
+      285.77724404582597
+    ],
+    [
+      0.0,
+      891.6900766885149,
+      512.6569635804894
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "dist": [
+    0.28519977914603284,
+    -1.6447897810378949,
+    0.00020818778928790424,
+    -0.0006116210734115448,
+    2.9847617395408146
+  ],
+  "imu_rate": 60.0,
+  "source": {
+    "kind": "phone",
+    "mount": "portrait",
+    "axes_map": "-z,-x,y",
+    "imu": {
+      "acc_unit": "ms2",
+      "acc_sign": 1.0,
+      "still_accel_norm": 9.805731315570831,
+      "still_gravity_body": [
+        -8.03164186947498,
+        -1.0186294523148414,
+        5.532403596316857
+      ],
+      "gyro_bias_rad_s": [
+        0.0016410409569604864,
+        -0.005214290202891523,
+        0.0029749574005764226
+      ],
+      "gyro_still_std": 0.07293400090213463,
+      "gyro_bias_removed": false,
+      "gravity_free": false,
+      "warnings": [
+        "gravity is not along body-z during the first seconds: wrong --mount, or the phone was not held still/upright at the start (the axes check after import will tell which)",
+        "gyro not still in the first 2 s (std 0.073 rad/s); gyro bias was not removed"
+      ]
+    },
+    "sync": {},
+    "trim_start_s": 0.0,
+    "files": {
+      "accel": "accelerometer.csv",
+      "gyro": "gyroscope.csv"
+    },
+    "session": {},
+    "motion": {
+      "duration_s": 27.98333333333342,
+      "gyro_max": 1.5989161032627157,
+      "gyro_p99": 0.7724618014322955,
+      "has_shake": true
+    }
+  },
+  "video": "C:\\Users\\mjgaj\\.antigravity-ide\\vislam-aruco-slam\\raw\\phone_20261205180024\\video.mp4",
+  "video_frame0": 0
+}

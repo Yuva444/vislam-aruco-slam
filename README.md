@@ -16,6 +16,9 @@ calibration) are implemented and tested; real-room experiments are in progress.
 
 ## Contents
 
+https://drive.google.com/drive/folders/1HzDaFYwF5LjDXxXQ5czAO8wjVSTm9RnZ?usp=drive_link
+
+
 1. [What it does](#what-it-does)
 2. [Quick start](#quick-start)
 3. [Using the dashboard](#using-the-dashboard)
@@ -24,10 +27,9 @@ calibration) are implemented and tested; real-room experiments are in progress.
 6. [Results](#results)
 7. [How it works](#how-it-works)
 8. [Repository layout](#repository-layout)
-9. [Course requirements](#course-requirements)
-10. [Roadmap](#roadmap)
-11. [The team](#the-team)
-12. [Troubleshooting](#troubleshooting)
+9. [Roadmap](#roadmap)
+10. [The team](#the-team)
+11. [Troubleshooting](#troubleshooting)
 
 ## What it does
 
