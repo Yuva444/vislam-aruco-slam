@@ -23,7 +23,7 @@ class EKFConfig:
     mk_rot0_deg: float = 1.5
     mk_rot1_deg: float = 1.0
     map_sigma: float = 0.0           # extra position std of the marker map itself
-    gate: bool = True
+    gate: bool = False
     gate_chi2: float = 22.46         # chi^2(6 dof) at 99.9 %
     p0_std: float = 0.02
     v0_std: float = 0.05
