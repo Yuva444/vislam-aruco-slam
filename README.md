@@ -332,22 +332,6 @@ raw/           raw recordings (phone uploads land here)
 tests/         unit and integration tests
 ```
 
-## Course requirements
-
-| Handout requirement | Where |
-|---|---|
-| Camera and IMU acquisition, timestamps, synchronisation | Live phone link (common clock); importers with shake sync and variable-frame-rate timestamps |
-| Camera calibration | `scripts/calibrate_camera.py` |
-| Marker detection, ID, pose | `vislam/aruco.py`; Camera view tab |
-| Continuous trajectory (also without markers) | EKF with IMU and VO |
-| Construct or load a marker map | Graph SLAM map, save it in the Map tab, load it for anchors or relocalisation |
-| Trajectory relative to the map | Replay and Map tabs |
-| Repeated observations: correction, loop closure, relocalisation | EKF anchor updates, graph loop closure, repeat run |
-| Baseline comparison | IMU only and VIO against marker-based methods |
-| Quantitative evaluation | E1-E5, metrics, experiment lab |
-| User-facing build | Dashboard: start/stop, status, save/load, process, view markers, map, diagnostics |
-| Extensions | Factor-graph optimisation, EKF fusion, sparse vs dense markers, optimal placement, uncertainty visualisation, robustness to false detections, automatic map saving and relocalisation, multi-room |
-
 ## Roadmap
 
 - Real-room versions of E1-E5 with the live phone link and a calibrated camera.
@@ -363,7 +347,7 @@ This project was built by two people, Yuva and MJ Gajera. Both worked on the pro
 the testing. After that, each led a different part of the system: Yuva led the estimation core and the experiments, and
 MJ led real-world capture and the user interface.
 
-### Yuva (GitHub: Yuva444)
+### Yuva Undaviya - 202301426 (GitHub: Yuva444)
 
 - Estimation core: error-state EKF, landmark graph SLAM, pipeline and relocalisation, visual odometry, geometry
   (`ekf.py`, `graph.py`, `pipeline.py`, `vo.py`, `geometry.py`).
@@ -379,7 +363,7 @@ MJ led real-world capture and the user interface.
   continuous-integration workflow and setup scripts.
 - Documentation: system design, data-collection protocol, mid-evaluation status, results write-up.
 
-### MJ Gajera (GitHub: MjGajera777)
+### Manthan Gajera - 202301488 (GitHub: MjGajera777)
 
 - Live phone link: HTTPS phone-to-laptop link, QR code, live marker preview, remote start/stop, automatic upload
   (`app/phone_hub.py`, `app/phone/index.html`).
